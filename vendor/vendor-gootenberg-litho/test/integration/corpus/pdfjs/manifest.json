@@ -1,0 +1,23 @@
+{
+  "name": "pdfjs",
+  "source": "pdfjs",
+  "pdf_root": "pdfs",
+  "profile_mode": "none",
+  "goldens": {
+    "text": "goldens/text",
+    "metadata": "goldens/metadata",
+    "imagedecode": "goldens/images",
+    "render": "goldens/render",
+    "redact-render": "goldens/render",
+    "recolor": "goldens/render",
+    "flatten": "goldens/render",
+    "merge-catalog": "goldens/text",
+    "determinism": "goldens/render"
+  },
+  "golden_overrides": {
+    "flatten": "flatten-scope.json"
+  },
+  "skips": {
+    "bug1393476": "infinite loop in xref parsing"
+  }
+}

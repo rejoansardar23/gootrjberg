@@ -73,8 +73,13 @@ If you want to support the original upstream project, consider [**becoming a spo
 
 ## Source dependencies and licenses
 
-The local image builds the LibreOfficeKit CLI from a pinned commit of
-[vendor-gootenberg-lok](https://github.com/rejoansardar23/vendor-gootenberg-lok).
-The Go module pins [vendor-gootenberg-litho](https://github.com/rejoansardar23/vendor-gootenberg-litho)
-for PDF operations. The linked repositories provide the source and license
-terms for those components. Litho is available under the GNU AGPL v3.0.
+The `vendor/` directory holds pinned offline copies of
+[vendor-gootenberg-lok](https://github.com/rejoansardar23/vendor-gootenberg-lok) and
+[vendor-gootenberg-litho](https://github.com/rejoansardar23/vendor-gootenberg-litho).
+Docker builds the LibreOfficeKit CLI from the local `lok` copy, and Go uses
+the local `litho` copy for PDF operations. The checked-in Go workspace keeps
+registry dependencies in module mode. If you disable the workspace, use
+`-mod=readonly` for builds and tests.
+
+See [the source manifest](vendor/MANIFEST.md) for exact revisions and licenses.
+Litho is available under the GNU AGPL v3.0.

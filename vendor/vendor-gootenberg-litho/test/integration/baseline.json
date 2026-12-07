@@ -1,0 +1,760 @@
+{
+  "version": 1,
+  "captured_at": "2026-11-14T20:21:54Z",
+  "corpora": {
+    "facturx": {
+      "features": {
+        "compliance": {
+          "matched": 149,
+          "mismatched": 1,
+          "skipped": 0,
+          "metrics": {
+            "false_positive": 1,
+            "ruleset_mismatch": 1
+          }
+        },
+        "facturx-schematron": {
+          "matched": 74,
+          "mismatched": 5,
+          "skipped": 71,
+          "metrics": {
+            "false_negative": 1,
+            "false_positive": 4
+          }
+        },
+        "facturx-validity": {
+          "matched": 142,
+          "mismatched": 8,
+          "skipped": 0,
+          "metrics": {
+            "false_negative": 2,
+            "false_positive": 6
+          }
+        },
+        "metadata": {
+          "matched": 150,
+          "mismatched": 0,
+          "skipped": 0
+        },
+        "remediation": {
+          "matched": 150,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "disagreement": 0,
+            "fully_fixed": 150,
+            "litho_fixed": 9,
+            "litho_post": 0,
+            "litho_pre": 9,
+            "litho_regressed": 0,
+            "parse_failed": 0,
+            "verapdf_fixed": 8,
+            "verapdf_post": 0,
+            "verapdf_pre": 8,
+            "verapdf_regressed": 0
+          }
+        },
+        "remediation-aggressive": {
+          "matched": 150,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "disagreement": 0,
+            "fully_fixed": 150,
+            "litho_fixed": 9,
+            "litho_post": 0,
+            "litho_pre": 9,
+            "litho_regressed": 0,
+            "parse_failed": 0,
+            "verapdf_fixed": 8,
+            "verapdf_post": 0,
+            "verapdf_pre": 8,
+            "verapdf_regressed": 0
+          }
+        },
+        "text": {
+          "matched": 131,
+          "mismatched": 19,
+          "skipped": 0,
+          "metrics": {
+            "chars_match": 131,
+            "words_match": 131
+          }
+        }
+      }
+    },
+    "govdocs": {
+      "features": {
+        "flatten": {
+          "matched": 34,
+          "mismatched": 0,
+          "skipped": 1057,
+          "metrics": {
+            "annotations_left": 0,
+            "flatten_failed": 0,
+            "flatten_refused": 0,
+            "flatten_unchanged": 0,
+            "litho_mismatch": 0,
+            "pages_checked": 92,
+            "pages_skipped": 0,
+            "poppler_mismatch": 0,
+            "poppler_no_oracle": 3,
+            "poppler_unavailable": 0,
+            "render_failed": 0,
+            "reopen_failed": 0,
+            "text_changed": 0,
+            "transparency_left": 0
+          }
+        },
+        "imagedecode": {
+          "matched": 545,
+          "mismatched": 18,
+          "skipped": 528,
+          "metrics": {
+            "decode_failed": 0,
+            "images_match": 71985
+          }
+        },
+        "metadata": {
+          "matched": 1091,
+          "mismatched": 0,
+          "skipped": 0
+        },
+        "recolor": {
+          "matched": 79,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "colour_drift": 0,
+            "group_out_of_target": 0,
+            "ink_moved": 0,
+            "jpeg_colour_drift": 0,
+            "jpeg_failed": 0,
+            "jpeg_files": 25,
+            "jpeg_grew": 0,
+            "jpeg_ink_moved": 0,
+            "jpeg_out_of_target": 0,
+            "jpeg_pages_checked": 69,
+            "jpeg_saved_kib": 22284,
+            "out_of_target": 0,
+            "pages_checked": 214,
+            "qpdf_failed": 0,
+            "recolor_failed": 0,
+            "recolor_refused": 0,
+            "render_failed": 0,
+            "reopen_failed": 0
+          }
+        },
+        "redact-render": {
+          "matched": 79,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "fallback_incomplete": 4,
+            "fallback_inside_leaked": 0,
+            "fallback_litho_reading": 1,
+            "fallback_outside_changed": 0,
+            "fallback_poppler_no_oracle": 0,
+            "fallback_refused": 11,
+            "fallback_resampled": 2,
+            "fallback_scenarios_run": 10,
+            "fallback_strict_changed": 0,
+            "image_spill": 0,
+            "inside_leaked": 0,
+            "inside_leaked_litho": 0,
+            "inside_leaked_poppler": 0,
+            "interpolation_spill": 0,
+            "outside_changed": 0,
+            "outside_changed_litho": 0,
+            "outside_changed_poppler": 0,
+            "poppler_no_oracle": 7,
+            "poppler_unavailable": 0,
+            "rasterised_units": 21,
+            "redaction_failed": 0,
+            "redaction_incomplete": 11,
+            "redaction_refused": 22,
+            "render_failed": 0,
+            "scenarios_run": 274
+          }
+        },
+        "render": {
+          "matched": 77,
+          "mismatched": 2,
+          "skipped": 0,
+          "metrics": {
+            "pages_match": 210,
+            "render_failed": 0,
+            "render_size_mismatch": 0
+          }
+        },
+        "text": {
+          "matched": 955,
+          "mismatched": 136,
+          "skipped": 0,
+          "metrics": {
+            "chars_match": 1036,
+            "words_match": 955
+          }
+        }
+      }
+    },
+    "litho": {
+      "features": {
+        "compliance": {
+          "matched": 3354,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "ruleset_mismatch": 24
+          }
+        },
+        "determinism": {
+          "matched": 2827,
+          "mismatched": 0,
+          "skipped": 514,
+          "metrics": {
+            "nondeterministic": 0,
+            "render_pages_checked": 390,
+            "render_pages_nondeterministic": 0
+          }
+        },
+        "flatten": {
+          "matched": 35,
+          "mismatched": 1,
+          "skipped": 221,
+          "metrics": {
+            "annotations_left": 1,
+            "flatten_failed": 0,
+            "flatten_refused": 0,
+            "flatten_unchanged": 0,
+            "litho_mismatch": 0,
+            "pages_checked": 67,
+            "pages_skipped": 0,
+            "poppler_mismatch": 1,
+            "poppler_no_oracle": 8,
+            "poppler_unavailable": 0,
+            "render_failed": 0,
+            "reopen_failed": 0,
+            "text_changed": 0,
+            "transparency_left": 0
+          }
+        },
+        "mutate-autotag": {
+          "matched": 3350,
+          "mismatched": 4,
+          "skipped": 0,
+          "metrics": {
+            "pages_wrong": 0,
+            "promise_broken": 3,
+            "qpdf_failed": 0,
+            "reopen_failed": 0,
+            "ruleset_changed": 1,
+            "text_wrong": 0,
+            "write_failed": 0
+          }
+        },
+        "mutate-encrypt": {
+          "matched": 3354,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "pages_wrong": 0,
+            "promise_broken": 0,
+            "qpdf_failed": 0,
+            "reopen_failed": 0,
+            "ruleset_changed": 0,
+            "text_wrong": 0,
+            "write_failed": 0
+          }
+        },
+        "mutate-flatten": {
+          "matched": 3354,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "pages_wrong": 0,
+            "promise_broken": 0,
+            "qpdf_failed": 0,
+            "reopen_failed": 0,
+            "ruleset_changed": 0,
+            "text_wrong": 0,
+            "write_failed": 0
+          }
+        },
+        "mutate-pages": {
+          "matched": 3354,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "pages_wrong": 0,
+            "promise_broken": 0,
+            "qpdf_failed": 0,
+            "reopen_failed": 0,
+            "ruleset_changed": 0,
+            "text_wrong": 0,
+            "write_failed": 0
+          }
+        },
+        "mutate-redact": {
+          "matched": 2613,
+          "mismatched": 0,
+          "skipped": 741,
+          "metrics": {
+            "pages_wrong": 0,
+            "qpdf_failed": 0,
+            "reopen_failed": 0,
+            "ruleset_changed": 0,
+            "text_wrong": 0,
+            "write_failed": 0
+          }
+        },
+        "mutate-sign": {
+          "matched": 3328,
+          "mismatched": 0,
+          "skipped": 26,
+          "metrics": {
+            "field_refused": 1,
+            "field_signed": 6,
+            "pages_wrong": 0,
+            "promise_broken": 0,
+            "qpdf_failed": 0,
+            "reopen_failed": 0,
+            "ruleset_changed": 0,
+            "signature_invalid": 0,
+            "text_wrong": 0,
+            "write_failed": 0
+          }
+        },
+        "mutate-stamp": {
+          "matched": 3354,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "pages_wrong": 0,
+            "promise_broken": 0,
+            "qpdf_failed": 0,
+            "reopen_failed": 0,
+            "ruleset_changed": 0,
+            "text_wrong": 0,
+            "write_failed": 0
+          }
+        },
+        "recolor": {
+          "matched": 240,
+          "mismatched": 2,
+          "skipped": 15,
+          "metrics": {
+            "colour_drift": 0,
+            "group_out_of_target": 4,
+            "ink_moved": 3,
+            "jpeg_colour_drift": 0,
+            "jpeg_failed": 0,
+            "jpeg_files": 1,
+            "jpeg_grew": 0,
+            "jpeg_ink_moved": 0,
+            "jpeg_out_of_target": 0,
+            "jpeg_pages_checked": 1,
+            "jpeg_saved_kib": 1,
+            "out_of_target": 0,
+            "pages_checked": 363,
+            "qpdf_failed": 0,
+            "recolor_failed": 0,
+            "recolor_refused": 0,
+            "render_failed": 0,
+            "reopen_failed": 0
+          }
+        },
+        "redact-render": {
+          "matched": 258,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "fallback_incomplete": 2,
+            "fallback_inside_leaked": 0,
+            "fallback_litho_reading": 5,
+            "fallback_outside_changed": 0,
+            "fallback_poppler_no_oracle": 4,
+            "fallback_refused": 43,
+            "fallback_resampled": 8,
+            "fallback_scenarios_run": 89,
+            "fallback_strict_changed": 0,
+            "image_spill": 23,
+            "inside_leaked": 0,
+            "inside_leaked_litho": 0,
+            "inside_leaked_poppler": 0,
+            "interpolation_spill": 3,
+            "outside_changed": 0,
+            "outside_changed_litho": 0,
+            "outside_changed_poppler": 0,
+            "poppler_no_oracle": 34,
+            "poppler_unavailable": 0,
+            "rasterised_units": 138,
+            "redaction_failed": 0,
+            "redaction_incomplete": 2,
+            "redaction_refused": 126,
+            "render_failed": 0,
+            "scenarios_run": 728
+          }
+        },
+        "remediation": {
+          "matched": 1558,
+          "mismatched": 1783,
+          "skipped": 0,
+          "metrics": {
+            "disagreement": 11,
+            "fully_fixed": 1558,
+            "litho_fixed": 16262,
+            "litho_post": 3489,
+            "litho_pre": 19751,
+            "litho_regressed": 0,
+            "parse_failed": 0,
+            "verapdf_fixed": 16241,
+            "verapdf_post": 3478,
+            "verapdf_pre": 19719,
+            "verapdf_regressed": 0
+          }
+        },
+        "remediation-aggressive": {
+          "matched": 1649,
+          "mismatched": 1692,
+          "skipped": 0,
+          "metrics": {
+            "disagreement": 11,
+            "fully_fixed": 1649,
+            "litho_fixed": 16735,
+            "litho_post": 3016,
+            "litho_pre": 19751,
+            "litho_regressed": 0,
+            "parse_failed": 0,
+            "verapdf_fixed": 16714,
+            "verapdf_post": 3005,
+            "verapdf_pre": 19719,
+            "verapdf_regressed": 0
+          }
+        },
+        "remediation-pair": {
+          "matched": 106,
+          "mismatched": 151,
+          "skipped": 0,
+          "metrics": {
+            "disagreement": 1,
+            "fully_fixed": 106,
+            "litho_post": 575,
+            "litho_pre": 2870,
+            "parse_failed": 0,
+            "verapdf_post": 574
+          }
+        },
+        "render": {
+          "matched": 226,
+          "mismatched": 31,
+          "skipped": 1,
+          "metrics": {
+            "pages_match": 350,
+            "render_failed": 0,
+            "render_size_mismatch": 6
+          }
+        },
+        "text": {
+          "matched": 250,
+          "mismatched": 0,
+          "skipped": 8,
+          "metrics": {
+            "chars_match": 250,
+            "words_match": 250
+          }
+        }
+      }
+    },
+    "pdf20": {
+      "features": {
+        "metadata": {
+          "matched": 7,
+          "mismatched": 0,
+          "skipped": 0
+        },
+        "text": {
+          "matched": 7,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "chars_match": 7,
+            "words_match": 7
+          }
+        }
+      }
+    },
+    "pdfcpu": {
+      "features": {
+        "bookmarks": {
+          "matched": 50,
+          "mismatched": 1,
+          "skipped": 0
+        },
+        "merge": {
+          "matched": 31,
+          "mismatched": 2,
+          "skipped": 6,
+          "metrics": {
+            "acroform_checked": 31,
+            "acroform_invented": 0,
+            "lexicons_checked": 0,
+            "lexicons_dropped": 0,
+            "portfolio_checked": 0,
+            "portfolio_dropped": 0
+          }
+        },
+        "merge-empty": {
+          "matched": 31,
+          "mismatched": 1,
+          "skipped": 6
+        },
+        "metadata": {
+          "matched": 51,
+          "mismatched": 0,
+          "skipped": 0
+        },
+        "redact-render": {
+          "matched": 50,
+          "mismatched": 1,
+          "skipped": 0,
+          "metrics": {
+            "fallback_incomplete": 0,
+            "fallback_inside_leaked": 0,
+            "fallback_litho_reading": 4,
+            "fallback_outside_changed": 1,
+            "fallback_poppler_no_oracle": 10,
+            "fallback_refused": 20,
+            "fallback_resampled": 6,
+            "fallback_scenarios_run": 20,
+            "fallback_strict_changed": 0,
+            "image_spill": 0,
+            "inside_leaked": 0,
+            "inside_leaked_litho": 0,
+            "inside_leaked_poppler": 0,
+            "interpolation_spill": 0,
+            "outside_changed": 0,
+            "outside_changed_litho": 0,
+            "outside_changed_poppler": 0,
+            "poppler_no_oracle": 18,
+            "poppler_unavailable": 0,
+            "rasterised_units": 55,
+            "redaction_failed": 0,
+            "redaction_incomplete": 13,
+            "redaction_refused": 38,
+            "render_failed": 0,
+            "scenarios_run": 142
+          }
+        },
+        "split": {
+          "matched": 33,
+          "mismatched": 0,
+          "skipped": 18,
+          "metrics": {
+            "acroform_checked": 33,
+            "acroform_invented": 0,
+            "lexicons_checked": 0,
+            "lexicons_dropped": 0,
+            "portfolio_checked": 0,
+            "portfolio_dropped": 0
+          }
+        },
+        "text": {
+          "matched": 43,
+          "mismatched": 8,
+          "skipped": 0,
+          "metrics": {
+            "chars_match": 48,
+            "words_match": 43
+          }
+        }
+      }
+    },
+    "pdfjs": {
+      "features": {
+        "determinism": {
+          "matched": 1191,
+          "mismatched": 0,
+          "skipped": 11,
+          "metrics": {
+            "nondeterministic": 0,
+            "render_pages_checked": 1520,
+            "render_pages_nondeterministic": 0
+          }
+        },
+        "flatten": {
+          "matched": 267,
+          "mismatched": 9,
+          "skipped": 926,
+          "metrics": {
+            "annotations_left": 4,
+            "flatten_failed": 0,
+            "flatten_refused": 0,
+            "flatten_unchanged": 0,
+            "litho_mismatch": 3,
+            "pages_checked": 407,
+            "pages_skipped": 1,
+            "poppler_mismatch": 6,
+            "poppler_no_oracle": 26,
+            "poppler_unavailable": 0,
+            "render_failed": 1,
+            "reopen_failed": 0,
+            "text_changed": 1,
+            "transparency_left": 2
+          }
+        },
+        "imagedecode": {
+          "matched": 342,
+          "mismatched": 18,
+          "skipped": 831,
+          "metrics": {
+            "decode_failed": 29,
+            "images_match": 4010
+          }
+        },
+        "merge-catalog": {
+          "matched": 1174,
+          "mismatched": 0,
+          "skipped": 28,
+          "metrics": {
+            "acroform_checked": 1174,
+            "acroform_invented": 0,
+            "lexicons_checked": 0,
+            "lexicons_dropped": 0,
+            "portfolio_checked": 0,
+            "portfolio_dropped": 0
+          }
+        },
+        "metadata": {
+          "matched": 1190,
+          "mismatched": 0,
+          "skipped": 1
+        },
+        "recolor": {
+          "matched": 78,
+          "mismatched": 0,
+          "skipped": 2,
+          "metrics": {
+            "colour_drift": 0,
+            "group_out_of_target": 0,
+            "ink_moved": 0,
+            "jpeg_colour_drift": 0,
+            "jpeg_failed": 0,
+            "jpeg_files": 7,
+            "jpeg_grew": 0,
+            "jpeg_ink_moved": 0,
+            "jpeg_out_of_target": 0,
+            "jpeg_pages_checked": 18,
+            "jpeg_saved_kib": 33913,
+            "out_of_target": 0,
+            "pages_checked": 104,
+            "qpdf_failed": 0,
+            "recolor_failed": 0,
+            "recolor_refused": 0,
+            "render_failed": 0,
+            "reopen_failed": 0
+          }
+        },
+        "redact-render": {
+          "matched": 75,
+          "mismatched": 3,
+          "skipped": 2,
+          "metrics": {
+            "fallback_incomplete": 2,
+            "fallback_inside_leaked": 0,
+            "fallback_litho_reading": 7,
+            "fallback_outside_changed": 5,
+            "fallback_poppler_no_oracle": 2,
+            "fallback_refused": 16,
+            "fallback_resampled": 7,
+            "fallback_scenarios_run": 22,
+            "fallback_strict_changed": 0,
+            "image_spill": 0,
+            "inside_leaked": 0,
+            "inside_leaked_litho": 0,
+            "inside_leaked_poppler": 0,
+            "interpolation_spill": 0,
+            "outside_changed": 0,
+            "outside_changed_litho": 0,
+            "outside_changed_poppler": 0,
+            "poppler_no_oracle": 29,
+            "poppler_unavailable": 0,
+            "rasterised_units": 20,
+            "redaction_failed": 0,
+            "redaction_incomplete": 11,
+            "redaction_refused": 27,
+            "render_failed": 0,
+            "scenarios_run": 211
+          }
+        },
+        "render": {
+          "matched": 67,
+          "mismatched": 10,
+          "skipped": 3,
+          "metrics": {
+            "pages_match": 92,
+            "render_failed": 1,
+            "render_size_mismatch": 1
+          }
+        },
+        "text": {
+          "matched": 1128,
+          "mismatched": 62,
+          "skipped": 1,
+          "metrics": {
+            "chars_match": 1157,
+            "words_match": 1128
+          }
+        }
+      }
+    },
+    "verapdf": {
+      "features": {
+        "compliance": {
+          "matched": 39015,
+          "mismatched": 0,
+          "skipped": 0,
+          "metrics": {
+            "ruleset_mismatch": 82
+          }
+        },
+        "remediation": {
+          "matched": 33499,
+          "mismatched": 5516,
+          "skipped": 0,
+          "metrics": {
+            "disagreement": 2,
+            "fully_fixed": 33499,
+            "litho_fixed": 169958,
+            "litho_post": 6116,
+            "litho_pre": 176074,
+            "litho_regressed": 0,
+            "parse_failed": 0,
+            "verapdf_fixed": 169878,
+            "verapdf_post": 6118,
+            "verapdf_pre": 175996,
+            "verapdf_regressed": 0
+          }
+        },
+        "remediation-aggressive": {
+          "matched": 34376,
+          "mismatched": 4639,
+          "skipped": 0,
+          "metrics": {
+            "disagreement": 2,
+            "fully_fixed": 34376,
+            "litho_fixed": 171054,
+            "litho_post": 5020,
+            "litho_pre": 176074,
+            "litho_regressed": 0,
+            "parse_failed": 0,
+            "verapdf_fixed": 170974,
+            "verapdf_post": 5022,
+            "verapdf_pre": 175996,
+            "verapdf_regressed": 0
+          }
+        }
+      }
+    }
+  }
+}

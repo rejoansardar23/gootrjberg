@@ -1,0 +1,7 @@
+/.idea/
+/test/integration/testdata/
+/corpus
+/node_modules/
+/.claude/
+/gen-rules
+/graphify-out/

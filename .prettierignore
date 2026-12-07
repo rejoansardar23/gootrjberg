@@ -6,3 +6,6 @@ test/corpus/testdata/pdf
 test/corpus/testdata/generators/i18n.json
 # Its tables hold cells of several hundred characters, which Prettier would pad onto every row.
 test/corpus/MANIFEST.md
+
+# Keep Git source snapshots byte-for-byte intact.
+/vendor/*/

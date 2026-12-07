@@ -1,0 +1,64 @@
+package lok
+
+import (
+	"errors"
+	"testing"
+)
+
+func TestDocument_Close_Idempotent(t *testing.T) {
+	d := &Document{office: &Office{}, closed: true}
+
+	// Calling Close on an already-closed document must not panic.
+	d.Close()
+	d.Close()
+}
+
+func TestDocument_SaveAs_AfterClose(t *testing.T) {
+	d := &Document{office: &Office{}, closed: true}
+
+	err := d.SaveAs("output.pdf", "pdf", "")
+	if err == nil {
+		t.Fatal("expected error when saving after close")
+	}
+
+	if !errors.Is(err, ErrDocumentDestroyed) {
+		t.Fatalf("expected ErrDocumentDestroyed, got: %v", err)
+	}
+}
+
+func TestDocument_Type_AfterClose(t *testing.T) {
+	d := &Document{office: &Office{}, closed: true}
+
+	if d.Type().IsValid() {
+		t.Fatal("Type() on a closed document must report an invalid type")
+	}
+}
+
+func TestDocument_SaveAs_AfterOfficeClose(t *testing.T) {
+	d := &Document{office: &Office{closed: true}}
+
+	err := d.SaveAs("output.pdf", "pdf", "")
+	if !errors.Is(err, ErrOfficeDestroyed) {
+		t.Fatalf("expected ErrOfficeDestroyed, got: %v", err)
+	}
+}
+
+func TestDocument_Type_AfterOfficeClose(t *testing.T) {
+	d := &Document{office: &Office{closed: true}}
+
+	if d.Type().IsValid() {
+		t.Fatal("Type() must report an invalid type when the office is closed")
+	}
+}
+
+func TestDocument_Close_AfterOfficeClose(t *testing.T) {
+	d := &Document{office: &Office{closed: true}}
+
+	// Closing the office invalidates its documents, so Close must not call the
+	// C destroy here. With a nil internal handle this would panic if it did.
+	d.Close()
+
+	if !d.IsClosed() {
+		t.Fatal("expected document to be marked closed")
+	}
+}

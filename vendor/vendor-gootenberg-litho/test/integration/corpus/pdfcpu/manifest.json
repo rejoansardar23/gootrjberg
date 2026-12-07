@@ -1,0 +1,15 @@
+{
+  "name": "pdfcpu",
+  "source": "pdfcpu",
+  "pdf_root": "pdfs",
+  "profile_mode": "none",
+  "goldens": {
+    "text": "goldens/text",
+    "metadata": "goldens/metadata",
+    "bookmarks": "goldens/bookmarks",
+    "split": "goldens/text",
+    "merge": "goldens/merges",
+    "merge-empty": "goldens/merge-empty",
+    "redact-render": "goldens/text"
+  }
+}

@@ -1,0 +1,4 @@
+go 1.27.4
+
+// vendor/ holds pinned source snapshots. Registry modules come from the Go module cache.
+use .

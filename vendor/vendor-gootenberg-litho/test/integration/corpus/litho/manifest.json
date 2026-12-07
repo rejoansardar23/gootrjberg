@@ -1,0 +1,43 @@
+{
+  "name": "litho",
+  "source": "litho",
+  "pdf_root": "pdfs",
+  "profile_mode": "expand",
+  "profiles": [
+    "PDF_A-1b",
+    "PDF_A-2a",
+    "PDF_A-2b",
+    "PDF_A-2u",
+    "PDF_A-3b",
+    "PDF_A-4",
+    "PDF_UA-1",
+    "PDF_UA-2",
+    "PDF_A-4e",
+    "PDF_A-4f",
+    "PDF_A-1a",
+    "PDF_A-3a",
+    "PDF_A-3u"
+  ],
+  "goldens": {
+    "compliance": "goldens/compliance",
+    "remediation": "goldens/compliance",
+    "remediation-aggressive": "goldens/compliance",
+    "remediation-pair": "goldens/compliance",
+    "mutate-stamp": "goldens/compliance",
+    "mutate-pages": "goldens/compliance",
+    "mutate-autotag": "goldens/compliance",
+    "mutate-flatten": "goldens/compliance",
+    "mutate-sign": "goldens/compliance",
+    "mutate-encrypt": "goldens/compliance",
+    "mutate-redact": "goldens/compliance",
+    "determinism": "goldens/compliance",
+    "text": "goldens/text",
+    "render": "goldens/render",
+    "redact-render": "goldens/render",
+    "recolor": "goldens/render",
+    "flatten": "goldens/render"
+  },
+  "golden_overrides": {
+    "text": "text-overrides.json"
+  }
+}

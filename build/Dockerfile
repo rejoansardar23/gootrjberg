@@ -9,7 +9,6 @@ ARG GOLANG_VERSION=1.27.4
 # The LibreOfficeKit headers match the LibreOffice runtime from trixie-backports.
 FROM golang:${GOLANG_VERSION}-trixie AS lok-binary-stage
 
-ARG LOK_COMMIT=6522f39685f42b3ee8ea46b20b17e7ff5ea285af
 ARG LOK_VERSION=v0.0.10
 ENV CGO_ENABLED=1 CGO_CFLAGS=-DLOK_HAS_TRIM_MEMORY
 
@@ -18,12 +17,12 @@ RUN echo "deb http://deb.debian.org/debian trixie-backports main" >> /etc/apt/so
     && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -t trixie-backports libreofficekit-dev \
     && rm -rf /var/lib/apt/lists/*
 
-RUN git clone --no-checkout https://github.com/rejoansardar23/vendor-gootenberg-lok.git /src/lok \
-    && git -C /src/lok checkout --detach "$LOK_COMMIT" \
-    && test "$(git -C /src/lok rev-parse HEAD)" = "$LOK_COMMIT"
+COPY vendor/vendor-gootenberg-lok /src/vendor-gootenberg-lok
+COPY vendor/vendor-gootenberg-litho /src/vendor-gootenberg-litho
 
-WORKDIR /src/lok
-RUN go build -trimpath -ldflags "-s -w -X main.version=$LOK_VERSION" -o /home/lok ./cmd/lok \
+WORKDIR /src/vendor-gootenberg-lok
+RUN go mod edit -replace github.com/rejoansardar23/vendor-gootenberg-litho=../vendor-gootenberg-litho \
+    && go build -trimpath -ldflags "-s -w -X main.version=$LOK_VERSION" -o /home/lok ./cmd/lok \
     && /home/lok --version
 
 # ----------------------------------------------
@@ -32,13 +31,14 @@ RUN go build -trimpath -ldflags "-s -w -X main.version=$LOK_VERSION" -o /home/lo
 FROM golang:$GOLANG_VERSION AS gootrjberg-binary-stage
 
 ARG GOTENBERG_VERSION=snapshot
-ENV CGO_ENABLED=0
+ENV CGO_ENABLED=0 GOFLAGS=-mod=readonly
 
 # Define the working directory outside of $GOPATH (we're using go modules).
 WORKDIR /home
 
 # Install module dependencies.
 COPY go.mod go.sum ./
+COPY vendor/vendor-gootenberg-litho ./vendor/vendor-gootenberg-litho
 
 RUN go mod download \
     && go mod verify

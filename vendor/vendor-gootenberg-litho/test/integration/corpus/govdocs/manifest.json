@@ -1,0 +1,37 @@
+{
+  "name": "govdocs",
+  "source": "govdocs",
+  "pdf_root": "pdfs",
+  "profile_mode": "auto",
+  "profiles": [
+    "PDF_A-1a",
+    "PDF_A-1b",
+    "PDF_A-2a",
+    "PDF_A-2b",
+    "PDF_A-2u",
+    "PDF_A-3a",
+    "PDF_A-3b",
+    "PDF_A-3u",
+    "PDF_A-4",
+    "PDF_A-4e",
+    "PDF_A-4f",
+    "PDF_UA-1",
+    "PDF_UA-2"
+  ],
+  "goldens": {
+    "text": "goldens/text",
+    "metadata": "goldens/metadata",
+    "imagedecode": "goldens/images",
+    "render": "goldens/render",
+    "redact-render": "goldens/render",
+    "recolor": "goldens/render",
+    "flatten": "goldens/render",
+    "compliance": "goldens/compliance",
+    "remediation": "goldens/compliance",
+    "remediation-aggressive": "goldens/compliance"
+  },
+  "golden_overrides": {
+    "text": "text-overrides.json",
+    "flatten": "flatten-scope.json"
+  }
+}
