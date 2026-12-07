@@ -24,7 +24,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
 )
 
 // resolvePdfOptions applies the cross-option constraints Chromium imposes

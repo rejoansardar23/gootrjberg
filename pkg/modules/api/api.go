@@ -20,7 +20,7 @@ import (
 	flag "github.com/spf13/pflag"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
 )
 
 func init() {

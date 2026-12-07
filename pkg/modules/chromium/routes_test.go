@@ -13,8 +13,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // TestHandleChromiumError_Crashed pins the mapping of a Chromium renderer

@@ -5,7 +5,7 @@ package corpus
 import (
 	"testing"
 
-	"github.com/gotenberg/gotenberg/v9/test/integration/scenario"
+	"github.com/rejoansardar23/gootrjberg/v9/test/integration/scenario"
 )
 
 func TestMain(_ *testing.M) {

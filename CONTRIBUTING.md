@@ -1,13 +1,13 @@
-# Contributing to Gotenberg
+# Contributing to gootrjberg
 
-Gotenberg is a Docker-based API for converting documents to PDF. Two rules override everything else:
+gootrjberg is a Docker-based API for converting documents to PDF. Two rules override everything else:
 
 - **Backward compatibility.** Never rename or remove CLI flags, environment variables, API form fields, or HTTP endpoints without discussion.
 - **Defensive programming.** Assume input is malformed, handle errors explicitly, never panic.
 
 ## Toolchain
 
-- Module: `github.com/gotenberg/gotenberg/v9`
+- Module: `github.com/rejoansardar23/gootrjberg/v9`
 - Go: see version in `go.mod`
 - Docker
 - Node.js (see `.node-version`), for Prettier linting
@@ -24,7 +24,7 @@ When adding a feature or route, write the Gherkin scenario before the Go code, a
 ## Project layout
 
 ```
-cmd/gotenberg/       -> Entry point only (wiring/startup). No business logic.
+cmd/gootrjberg/       -> Entry point only (wiring/startup). No business logic.
 pkg/gotenberg/       -> Core module system, interfaces, utilities, mocks.
 pkg/modules/         -> Feature modules (api, chromium, libreoffice, pdf, etc.).
 pkg/standard/        -> Wires all standard modules together via imports.
@@ -73,7 +73,7 @@ Gotenberg uses a self-registering module architecture inspired by CaddyServer. E
 
 Determine if a feature belongs in an existing module before creating a new one. Only create a new module for a genuinely separate concern.
 
-The `cmd/gotenberg/` package is strictly for wiring and startup. No business logic.
+The `cmd/gootrjberg/` package is strictly for wiring and startup. No business logic.
 
 ### Backward compatibility
 
@@ -110,7 +110,7 @@ Names follow the [OpenTelemetry naming guidelines](https://opentelemetry.io/docs
 
 ### Import ordering
 
-Enforced by `gci`: standard library, then third-party, then `github.com/gotenberg/gotenberg/v9`. Three groups separated by blank lines.
+Enforced by `gci`: standard library, then third-party, then `github.com/rejoansardar23/gootrjberg/v9`. Three groups separated by blank lines.
 
 ## Documentation conventions
 

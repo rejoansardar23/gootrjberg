@@ -41,7 +41,7 @@ done
 echo "Integration testing 🧪"
 echo
 
-echo "Gotenberg version: $version"
+echo "gootrjberg version: $version"
 echo "Target platform: $platform"
 
 repository=$DOCKER_REPOSITORY

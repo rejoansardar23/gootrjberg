@@ -29,7 +29,7 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
 )
 
 // TestRequestCanceled pins the client-abort discriminator: only a

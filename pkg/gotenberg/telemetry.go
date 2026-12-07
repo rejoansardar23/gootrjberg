@@ -16,8 +16,8 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/term"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg/internal/log"
-	internalotel "github.com/gotenberg/gotenberg/v9/pkg/gotenberg/internal/otel"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg/internal/log"
+	internalotel "github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg/internal/otel"
 )
 
 // The formats of the standard logger, see [TelemetryConfig].
@@ -198,7 +198,7 @@ func Logger(mod Module) *slog.Logger {
 const (
 	// instrumentationName is the name of the OpenTelemetry instrumentation
 	// library.
-	instrumentationName = "github.com/gotenberg/gotenberg"
+	instrumentationName = "github.com/rejoansardar23/gootrjberg"
 )
 
 // Tracer returns a [trace.Tracer] with the instrumentation name and version

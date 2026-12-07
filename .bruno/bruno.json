@@ -1,6 +1,6 @@
 {
   "version": "1",
-  "name": "Gotenberg",
+  "name": "gootrjberg",
   "type": "collection",
   "ignore": ["node_modules", ".git"]
 }

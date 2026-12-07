@@ -13,7 +13,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	semconvutil "github.com/gotenberg/gotenberg/v9/pkg/gotenberg/semconv"
+	semconvutil "github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg/semconv"
 )
 
 // NewTracingTransport wraps base so that every request it sends, each attempt

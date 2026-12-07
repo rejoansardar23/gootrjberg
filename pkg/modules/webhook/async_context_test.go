@@ -7,7 +7,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 func TestDetachAsyncContext_PreservesTraceContext(t *testing.T) {

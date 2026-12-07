@@ -46,7 +46,7 @@ done
 echo "Build and push 👷"
 echo
 
-echo "Gotenberg version: $version"
+echo "gootrjberg version: $version"
 echo "Target platform: $platform"
 
 # The build cache lives under the canonical repository, captured before the
@@ -254,10 +254,10 @@ no_arch_tag_libreoffice="$DOCKER_REGISTRY/$DOCKER_REPOSITORY:$version-libreoffic
 
 # Full variant.
 cmd="docker buildx build \
-    --target gotenberg \
+    --target gootrjberg \
     --build-arg GOTENBERG_VERSION=$version \
     --build-arg APT_SNAPSHOT=$apt_snapshot \
-    $(cache_flags gotenberg) \
+    $(cache_flags gootrjberg) \
     --platform $platform \
     --load \
     ${tags_flags[*]} \
@@ -268,10 +268,10 @@ run_cmd "$cmd"
 
 # Chromium only variant.
 cmd="docker buildx build \
-    --target gotenberg-chromium \
+    --target gootrjberg-chromium \
     --build-arg GOTENBERG_VERSION=$version \
     --build-arg APT_SNAPSHOT=$apt_snapshot \
-    $(cache_flags gotenberg-chromium) \
+    $(cache_flags gootrjberg-chromium) \
     --platform $platform \
     --load \
     ${tags_chromium_flags[*]} \
@@ -282,10 +282,10 @@ run_cmd "$cmd"
 
 # LibreOffice only variant.
 cmd="docker buildx build \
-    --target gotenberg-libreoffice \
+    --target gootrjberg-libreoffice \
     --build-arg GOTENBERG_VERSION=$version \
     --build-arg APT_SNAPSHOT=$apt_snapshot \
-    $(cache_flags gotenberg-libreoffice) \
+    $(cache_flags gootrjberg-libreoffice) \
     --platform $platform \
     --load \
     ${tags_libreoffice_flags[*]} \
@@ -297,10 +297,10 @@ run_cmd "$cmd"
 # Cloud Run variants (amd64 only).
 if [ "$platform" = "linux/amd64" ]; then
   cmd="docker buildx build \
-      --target gotenberg-cloudrun \
+      --target gootrjberg-cloudrun \
       --build-arg GOTENBERG_VERSION=$version \
       --build-arg APT_SNAPSHOT=$apt_snapshot \
-      $(cache_flags gotenberg-cloudrun) \
+      $(cache_flags gootrjberg-cloudrun) \
       --platform $platform \
       --load \
       ${tags_cloud_run_flags[*]} \
@@ -309,10 +309,10 @@ if [ "$platform" = "linux/amd64" ]; then
   run_cmd "$cmd"
 
   cmd="docker buildx build \
-      --target gotenberg-cloudrun-chromium \
+      --target gootrjberg-cloudrun-chromium \
       --build-arg GOTENBERG_VERSION=$version \
       --build-arg APT_SNAPSHOT=$apt_snapshot \
-      $(cache_flags gotenberg-cloudrun-chromium) \
+      $(cache_flags gootrjberg-cloudrun-chromium) \
       --platform $platform \
       --load \
       ${tags_cloud_run_chromium_flags[*]} \
@@ -321,10 +321,10 @@ if [ "$platform" = "linux/amd64" ]; then
   run_cmd "$cmd"
 
   cmd="docker buildx build \
-      --target gotenberg-cloudrun-libreoffice \
+      --target gootrjberg-cloudrun-libreoffice \
       --build-arg GOTENBERG_VERSION=$version \
       --build-arg APT_SNAPSHOT=$apt_snapshot \
-      $(cache_flags gotenberg-cloudrun-libreoffice) \
+      $(cache_flags gootrjberg-cloudrun-libreoffice) \
       --platform $platform \
       --load \
       ${tags_cloud_run_libreoffice_flags[*]} \
@@ -336,10 +336,10 @@ fi
 # AWS Lambda variants (amd64 + arm64 only).
 if [ "$platform" = "linux/amd64" ] || [ "$platform" = "linux/arm64" ]; then
   cmd="docker buildx build \
-      --target gotenberg-aws-lambda \
+      --target gootrjberg-aws-lambda \
       --build-arg GOTENBERG_VERSION=$version \
       --build-arg APT_SNAPSHOT=$apt_snapshot \
-      $(cache_flags gotenberg-aws-lambda) \
+      $(cache_flags gootrjberg-aws-lambda) \
       --platform $platform \
       --load \
       ${tags_aws_lambda_flags[*]} \
@@ -348,10 +348,10 @@ if [ "$platform" = "linux/amd64" ] || [ "$platform" = "linux/arm64" ]; then
   run_cmd "$cmd"
 
   cmd="docker buildx build \
-      --target gotenberg-aws-lambda-chromium \
+      --target gootrjberg-aws-lambda-chromium \
       --build-arg GOTENBERG_VERSION=$version \
       --build-arg APT_SNAPSHOT=$apt_snapshot \
-      $(cache_flags gotenberg-aws-lambda-chromium) \
+      $(cache_flags gootrjberg-aws-lambda-chromium) \
       --platform $platform \
       --load \
       ${tags_aws_lambda_chromium_flags[*]} \
@@ -360,10 +360,10 @@ if [ "$platform" = "linux/amd64" ] || [ "$platform" = "linux/arm64" ]; then
   run_cmd "$cmd"
 
   cmd="docker buildx build \
-      --target gotenberg-aws-lambda-libreoffice \
+      --target gootrjberg-aws-lambda-libreoffice \
       --build-arg GOTENBERG_VERSION=$version \
       --build-arg APT_SNAPSHOT=$apt_snapshot \
-      $(cache_flags gotenberg-aws-lambda-libreoffice) \
+      $(cache_flags gootrjberg-aws-lambda-libreoffice) \
       --platform $platform \
       --load \
       ${tags_aws_lambda_libreoffice_flags[*]} \

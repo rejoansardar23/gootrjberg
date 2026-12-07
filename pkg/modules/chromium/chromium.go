@@ -22,9 +22,9 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/pdf"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/pdf"
 )
 
 func init() {

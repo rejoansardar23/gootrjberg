@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
 )
 
 // fakeLokEnv makes the test binary act as lok's long-running mode, so the

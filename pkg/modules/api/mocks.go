@@ -7,7 +7,7 @@ import (
 
 	"github.com/alexliesenfeld/health"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
 )
 
 // ContextMock is a helper for tests.

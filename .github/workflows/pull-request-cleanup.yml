@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   cleanup:
+    if: github.repository == 'gotenberg/gotenberg'
     name: Cleanup Docker images
     runs-on: ubuntu-latest
     continue-on-error: true

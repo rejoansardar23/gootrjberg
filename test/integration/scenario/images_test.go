@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/gotenberg/litho/pkg/models"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
 )
 
 func TestCheckImageXObjectReuse(t *testing.T) {

@@ -5,7 +5,7 @@ help: ## Show the help
 	@grep -hE '^[A-Za-z0-9_ \-]*?:.*##.*$$' $(MAKEFILE_LIST) | sort | awk 'BEGIN {FS = ":.*?## "}; {printf "\033[36m%-30s\033[0m %s\n", $$1, $$2}'
 
 .PHONY: build
-build: ## Build the Gotenberg's Docker image (use TARGET=gotenberg-chromium or TARGET=gotenberg-libreoffice for variants)
+build: ## Build the gootrjberg Docker image (use TARGET=gootrjberg-chromium or TARGET=gootrjberg-libreoffice for variants)
 	docker build \
 	--target $(TARGET) \
 	--build-arg GOTENBERG_VERSION=$(GOTENBERG_VERSION) \
@@ -107,7 +107,7 @@ PDF_DENY_PUBLIC_IPS=false
 PDF_ENABLE_ENVIRONMENT_PROXY=false
 PDF_DISABLE_ROUTES=false
 PDF_DISABLE_STAGES=false
-OTEL_SERVICE_NAME=gotenberg
+OTEL_SERVICE_NAME=gootrjberg
 OTEL_TRACES_EXPORTER=none
 OTEL_METRICS_EXPORTER=none
 OTEL_LOGS_EXPORTER=none
@@ -132,7 +132,7 @@ export
 
 .PHONY: run
 run: ## Start a Gotenberg container via Compose
-	docker compose up gotenberg
+	docker compose up gootrjberg
 
 .PHONY: telemetry
 telemetry: ## Start an OpenTelemetry collector and OpenObserve containers via Compose
@@ -205,7 +205,7 @@ TAGS=
 
 .PHONY: test-integration
 test-integration: ## Run integration tests (automatically retries failed scenarios up to 3 times)
-	go test -timeout 40m -tags=integration -v github.com/gotenberg/gotenberg/v9/test/integration -args \
+	go test -timeout 40m -tags=integration -v github.com/rejoansardar23/gootrjberg/v9/test/integration -args \
 	--gotenberg-docker-repository=$(DOCKER_REPOSITORY) \
 	--gotenberg-version=$(GOTENBERG_VERSION) \
 	--gotenberg-variant=$(VARIANT) \
@@ -218,7 +218,7 @@ test-integration: ## Run integration tests (automatically retries failed scenari
 # for test-corpus, as it does among the integration tags for test-integration.
 .PHONY: test-corpus
 test-corpus: ## Run the release QA corpus (realistic documents, automatically retries failed scenarios up to 3 times)
-	go test -timeout 40m -tags=corpus -v github.com/gotenberg/gotenberg/v9/test/corpus -args \
+	go test -timeout 40m -tags=corpus -v github.com/rejoansardar23/gootrjberg/v9/test/corpus -args \
 	--gotenberg-docker-repository=$(DOCKER_REPOSITORY) \
 	--gotenberg-version=$(GOTENBERG_VERSION) \
 	--gotenberg-variant=$(VARIANT) \
@@ -266,5 +266,5 @@ prettify: ## Format non-Golang codebase
 # go install golang.org/x/tools/cmd/godoc@latest
 .PHONY: godoc
 godoc: ## Run a webserver with Gotenberg godoc
-	$(info http://localhost:6060/pkg/github.com/gotenberg/gotenberg/v9)
+	$(info http://localhost:6060/pkg/github.com/rejoansardar23/gootrjberg/v9)
 	godoc -http=:6060

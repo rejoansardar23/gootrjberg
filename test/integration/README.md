@@ -7,7 +7,7 @@ Gherkin (BDD) via [Godog](https://github.com/cucumber/godog), with `testcontaine
 - Entry point: `test/integration/main_test.go` (build tag: `integration`).
 - Test data: `test/integration/testdata/`, the fixtures of these scenarios. A file that exists to exercise one field belongs here; a document that stands for a real user file, with its facts in a manifest, belongs in `test/corpus/testdata/`. See the [corpus suite](../corpus/README.md).
 
-Each scenario spins up a fresh Gotenberg Docker container via testcontainers. The PDF assertions read the produced documents with [litho](https://github.com/gotenberg/litho), in process: page count, size, text, tagging, bookmarks, metadata, attachments, permissions, signatures, and PDF/A and PDF/UA conformance.
+Each scenario spins up a fresh Gotenberg Docker container via testcontainers. The PDF assertions read the produced documents with [litho](https://github.com/rejoansardar23/vendor-gootenberg-litho), in process: page count, size, text, tagging, bookmarks, metadata, attachments, permissions, signatures, and PDF/A and PDF/UA conformance.
 
 Run `make build` before `make test-integration`. Integration tests require a Docker image.
 

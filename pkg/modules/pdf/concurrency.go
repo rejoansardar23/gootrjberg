@@ -3,7 +3,7 @@ package pdf
 import (
 	"sync"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // defaultMaxConcurrency is the number of PDF documents a request processes at

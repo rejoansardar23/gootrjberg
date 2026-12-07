@@ -8,12 +8,12 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/gotenberg/litho/pkg/models"
-	litho "github.com/gotenberg/litho/pkg/pdf"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
+	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // extractedFile is an attachment written to disk, and the name it comes back

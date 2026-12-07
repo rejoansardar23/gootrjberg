@@ -10,7 +10,7 @@ import (
 	"strconv"
 	"strings"
 
-	litho "github.com/gotenberg/litho/pkg/pdf"
+	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 )
 
 // stampFonts maps the 14 standard PDF font names to litho's stamp fonts.

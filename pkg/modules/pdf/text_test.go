@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 func TestExtractText(t *testing.T) {

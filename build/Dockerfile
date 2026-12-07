@@ -6,25 +6,30 @@ ARG GOLANG_VERSION=1.27.4
 # ----------------------------------------------
 # lok binary stage
 # ----------------------------------------------
-# lok converts documents with LibreOfficeKit. Its release binaries link
-# against the LibreOfficeKit headers of the LibreOffice the final images
-# install from trixie-backports, and need no newer glibc than Debian 13 has.
-FROM debian:13-slim AS lok-binary-stage
+# The LibreOfficeKit headers match the LibreOffice runtime from trixie-backports.
+FROM golang:${GOLANG_VERSION}-trixie AS lok-binary-stage
 
-# See https://github.com/gotenberg/lok/releases.
+ARG LOK_COMMIT=6522f39685f42b3ee8ea46b20b17e7ff5ea285af
 ARG LOK_VERSION=v0.0.10
+ENV CGO_ENABLED=1 CGO_CFLAGS=-DLOK_HAS_TRIM_MEMORY
 
-RUN apt-get update -qq \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends ca-certificates curl \
-    && rm -rf /var/lib/apt/lists/* \
-    # The script verifies the checksum, then runs lok --version.
-    && curl -fsSL "https://github.com/gotenberg/lok/releases/download/$LOK_VERSION/install.sh" \
-    | LOK_VERSION="$LOK_VERSION" LOK_INSTALL_DIR=/home sh
+RUN echo "deb http://deb.debian.org/debian trixie-backports main" >> /etc/apt/sources.list \
+    && apt-get update -qq \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq --no-install-recommends -t trixie-backports libreofficekit-dev \
+    && rm -rf /var/lib/apt/lists/*
+
+RUN git clone --no-checkout https://github.com/rejoansardar23/vendor-gootenberg-lok.git /src/lok \
+    && git -C /src/lok checkout --detach "$LOK_COMMIT" \
+    && test "$(git -C /src/lok rev-parse HEAD)" = "$LOK_COMMIT"
+
+WORKDIR /src/lok
+RUN go build -trimpath -ldflags "-s -w -X main.version=$LOK_VERSION" -o /home/lok ./cmd/lok \
+    && /home/lok --version
 
 # ----------------------------------------------
-# Gotenberg binary build stage
+# gootrjberg binary build stage
 # ----------------------------------------------
-FROM golang:$GOLANG_VERSION AS gotenberg-binary-stage
+FROM golang:$GOLANG_VERSION AS gootrjberg-binary-stage
 
 ARG GOTENBERG_VERSION=snapshot
 ENV CGO_ENABLED=0
@@ -42,9 +47,9 @@ RUN go mod download \
 COPY cmd ./cmd
 COPY pkg ./pkg
 
-RUN go build -o gotenberg -ldflags "-s -w -X 'github.com/gotenberg/gotenberg/v9/cmd.Version=$GOTENBERG_VERSION'" cmd/gotenberg/main.go \
-    && go build -o gotenberg-chromium -ldflags "-s -w -X 'github.com/gotenberg/gotenberg/v9/cmd.Version=$GOTENBERG_VERSION'" cmd/gotenberg-chromium/main.go \
-    && go build -o gotenberg-libreoffice -ldflags "-s -w -X 'github.com/gotenberg/gotenberg/v9/cmd.Version=$GOTENBERG_VERSION'" cmd/gotenberg-libreoffice/main.go
+RUN go build -o gootrjberg -ldflags "-s -w -X 'github.com/rejoansardar23/gootrjberg/v9/cmd.Version=$GOTENBERG_VERSION'" cmd/gootrjberg/main.go \
+    && go build -o gootrjberg-chromium -ldflags "-s -w -X 'github.com/rejoansardar23/gootrjberg/v9/cmd.Version=$GOTENBERG_VERSION'" cmd/gootrjberg-chromium/main.go \
+    && go build -o gootrjberg-libreoffice -ldflags "-s -w -X 'github.com/rejoansardar23/gootrjberg/v9/cmd.Version=$GOTENBERG_VERSION'" cmd/gootrjberg-libreoffice/main.go
 
 # ----------------------------------------------
 # Base image stage
@@ -67,17 +72,17 @@ ARG GOTENBERG_USER_UID=1001
 # Without it a persistent build cache turns the unpinned "apt-get upgrade" into
 # a cache hit and the published image keeps shipping the package versions that
 # were current when the cache was first populated. Declaring it here covers
-# every "apt-get upgrade" in the gotenberg, gotenberg-chromium and
-# gotenberg-libreoffice targets too, since all three branch from this stage.
+# every "apt-get upgrade" in the gootrjberg, gootrjberg-chromium and
+# gootrjberg-libreoffice targets too, since all three branch from this stage.
 ARG APT_SNAPSHOT=""
 
 # Create a non-root user.
 # All processes in the Docker container will run with this dedicated user.
 RUN echo "apt snapshot: $APT_SNAPSHOT" \
-    && groupadd --gid "$GOTENBERG_USER_GID" gotenberg \
-    && useradd --uid "$GOTENBERG_USER_UID" --gid gotenberg --shell /bin/bash --home /home/gotenberg --no-create-home gotenberg \
-    && mkdir /home/gotenberg \
-    && chown gotenberg: /home/gotenberg
+    && groupadd --gid "$GOTENBERG_USER_GID" gootrjberg \
+    && useradd --uid "$GOTENBERG_USER_UID" --gid gootrjberg --shell /bin/bash --home /home/gootrjberg --no-create-home gootrjberg \
+    && mkdir /home/gootrjberg \
+    && chown gootrjberg: /home/gootrjberg
 
 # Note: tini is a helper for reaping zombie processes.
 RUN apt-get update -qq \
@@ -113,9 +118,9 @@ RUN apt-get update -qq \
 # See:
 # https://github.com/gotenberg/gotenberg/issues/1049.
 # https://docs.redhat.com/en/documentation/openshift_container_platform/4.15/html/images/creating-images#use-uid_create-images.
-RUN usermod -aG root gotenberg \
-    && chgrp -R 0 /home/gotenberg \
-    && chmod -R g=u /home/gotenberg
+RUN usermod -aG root gootrjberg \
+    && chgrp -R 0 /home/gootrjberg \
+    && chmod -R g=u /home/gootrjberg
 
 # COPY instructions last to maximize cache reuse when only source code changes.
 
@@ -123,7 +128,7 @@ RUN usermod -aG root gotenberg \
 # Credits:
 # https://github.com/arachnys/athenapdf/issues/69.
 # https://github.com/arachnys/athenapdf/commit/ba25a8d80a25d08d58865519c4cd8756dc9a336d.
-COPY --link build/fonts.conf /etc/fonts/conf.d/100-gotenberg.conf
+COPY --link build/fonts.conf /etc/fonts/conf.d/100-gootrjberg.conf
 
 # Set default characterset encoding to UTF-8.
 # See:
@@ -136,9 +141,9 @@ ENV LC_ALL=C.UTF-8
 # them on traces without spawning the binaries at startup or per request.
 # See pkg/gotenberg/buildversions.go. Chromium and LibreOffice are captured in
 # the variant stages below, where they are installed.
-ENV GOTENBERG_VERSIONS_DIR_PATH=/opt/gotenberg/versions
+ENV GOTENBERG_VERSIONS_DIR_PATH=/opt/gootrjberg/versions
 
-COPY --link build/capture-version.sh /opt/gotenberg/capture-version.sh
+COPY --link build/capture-version.sh /opt/gootrjberg/capture-version.sh
 
 # OpenTelemetry defaults (noop - no telemetry overhead unless explicitly enabled).
 ENV OTEL_TRACES_EXPORTER=none
@@ -148,18 +153,18 @@ ENV OTEL_LOGS_EXPORTER=none
 # ----------------------------------------------
 # Final stage: full (Chromium + LibreOffice)
 # ----------------------------------------------
-FROM common-stage AS gotenberg
+FROM common-stage AS gootrjberg
 
 ARG GOTENBERG_VERSION=snapshot
 ARG GOTENBERG_USER_GID=1001
 ARG GOTENBERG_USER_UID=1001
 
-LABEL org.opencontainers.image.title="Gotenberg" \
+LABEL org.opencontainers.image.title="gootrjberg" \
     org.opencontainers.image.description="A Docker-based API for converting documents to PDF." \
     org.opencontainers.image.version="$GOTENBERG_VERSION" \
     org.opencontainers.image.authors="Julien Neuhart <neuhart.julien@gmail.com>" \
-    org.opencontainers.image.documentation="https://gotenberg.dev" \
-    org.opencontainers.image.source="https://github.com/gotenberg/gotenberg"
+    org.opencontainers.image.documentation="https://github.com/rejoansardar23/gootrjberg#readme" \
+    org.opencontainers.image.source="https://github.com/rejoansardar23/gootrjberg"
 
 # Install Chromium.
 RUN apt-get update -qq \
@@ -186,15 +191,15 @@ RUN echo "deb http://deb.debian.org/debian trixie-backports main" >> /etc/apt/so
 
 # COPY instructions last to maximize cache reuse.
 
-# Copy the Gotenberg binary (full variant with all modules).
-COPY --link --from=gotenberg-binary-stage /home/gotenberg /usr/bin/
+# Copy the gootrjberg binary (full variant with all modules).
+COPY --link --from=gootrjberg-binary-stage /home/gootrjberg /usr/bin/
 
 # Copy lok.
 COPY --link --from=lok-binary-stage /home/lok /usr/bin/lok
 
 # Copy dictionnaries so that hyphens work on Chromium.
 # See https://github.com/gotenberg/gotenberg/issues/1293.
-COPY --link --chown="$GOTENBERG_USER_UID:$GOTENBERG_USER_GID" build/chromium-hyphen-data /opt/gotenberg/chromium-hyphen-data
+COPY --link --chown="$GOTENBERG_USER_UID:$GOTENBERG_USER_GID" build/chromium-hyphen-data /opt/gootrjberg/chromium-hyphen-data
 
 # Distrust the roots behind the compromised eMudhra intermediates from the
 # first request. Chromium's root store still trusts emSign ECC Root CA - G3,
@@ -208,39 +213,39 @@ COPY --link --chown="$GOTENBERG_USER_UID:$GOTENBERG_USER_GID" build/chromium-hyp
 COPY --link build/chromium-policies /etc/chromium/policies/managed
 
 ENV CHROMIUM_BIN_PATH=/usr/bin/chromium
-ENV CHROMIUM_HYPHEN_DATA_DIR_PATH=/opt/gotenberg/chromium-hyphen-data
+ENV CHROMIUM_HYPHEN_DATA_DIR_PATH=/opt/gootrjberg/chromium-hyphen-data
 ENV LIBREOFFICE_BIN_PATH=/usr/lib/libreoffice/program/soffice.bin
 ENV LOK_BIN_PATH=/usr/bin/lok
 
 # Capture Chromium, LibreOffice and lok versions now that they are installed.
-RUN bash /opt/gotenberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" chromium "$CHROMIUM_BIN_PATH" --version \
-    && bash /opt/gotenberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" libreoffice-api "$LIBREOFFICE_BIN_PATH" --version \
-    && bash /opt/gotenberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" lok "$LOK_BIN_PATH" --version
+RUN bash /opt/gootrjberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" chromium "$CHROMIUM_BIN_PATH" --version \
+    && bash /opt/gootrjberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" libreoffice-api "$LIBREOFFICE_BIN_PATH" --version \
+    && bash /opt/gootrjberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" lok "$LOK_BIN_PATH" --version
 
-USER gotenberg
-WORKDIR /home/gotenberg
+USER gootrjberg
+WORKDIR /home/gootrjberg
 
 # Default API port.
 EXPOSE 3000
 
 ENTRYPOINT [ "/usr/bin/tini", "--" ]
-CMD [ "gotenberg" ]
+CMD [ "gootrjberg" ]
 
 # ----------------------------------------------
 # Final stage: Chromium only
 # ----------------------------------------------
-FROM common-stage AS gotenberg-chromium
+FROM common-stage AS gootrjberg-chromium
 
 ARG GOTENBERG_VERSION=snapshot
 ARG GOTENBERG_USER_GID=1001
 ARG GOTENBERG_USER_UID=1001
 
-LABEL org.opencontainers.image.title="Gotenberg (Chromium)" \
+LABEL org.opencontainers.image.title="gootrjberg (Chromium)" \
     org.opencontainers.image.description="A Docker-based API for converting documents to PDF — Chromium variant." \
     org.opencontainers.image.version="$GOTENBERG_VERSION" \
     org.opencontainers.image.authors="Julien Neuhart <neuhart.julien@gmail.com>" \
-    org.opencontainers.image.documentation="https://gotenberg.dev" \
-    org.opencontainers.image.source="https://github.com/gotenberg/gotenberg"
+    org.opencontainers.image.documentation="https://github.com/rejoansardar23/gootrjberg#readme" \
+    org.opencontainers.image.source="https://github.com/rejoansardar23/gootrjberg"
 
 # Install Chromium.
 RUN apt-get update -qq \
@@ -250,12 +255,12 @@ RUN apt-get update -qq \
 
 # COPY instructions last to maximize cache reuse.
 
-# Copy the Gotenberg binary (Chromium variant, no LibreOffice modules).
-COPY --link --from=gotenberg-binary-stage /home/gotenberg-chromium /usr/bin/gotenberg
+# Copy the gootrjberg binary (Chromium variant, no LibreOffice modules).
+COPY --link --from=gootrjberg-binary-stage /home/gootrjberg-chromium /usr/bin/gootrjberg
 
 # Copy dictionnaries so that hyphens work on Chromium.
 # See https://github.com/gotenberg/gotenberg/issues/1293.
-COPY --link --chown="$GOTENBERG_USER_UID:$GOTENBERG_USER_GID" build/chromium-hyphen-data /opt/gotenberg/chromium-hyphen-data
+COPY --link --chown="$GOTENBERG_USER_UID:$GOTENBERG_USER_GID" build/chromium-hyphen-data /opt/gootrjberg/chromium-hyphen-data
 
 # Distrust the roots behind the compromised eMudhra intermediates from the
 # first request. Chromium's root store still trusts emSign ECC Root CA - G3,
@@ -269,33 +274,33 @@ COPY --link --chown="$GOTENBERG_USER_UID:$GOTENBERG_USER_GID" build/chromium-hyp
 COPY --link build/chromium-policies /etc/chromium/policies/managed
 
 ENV CHROMIUM_BIN_PATH=/usr/bin/chromium
-ENV CHROMIUM_HYPHEN_DATA_DIR_PATH=/opt/gotenberg/chromium-hyphen-data
+ENV CHROMIUM_HYPHEN_DATA_DIR_PATH=/opt/gootrjberg/chromium-hyphen-data
 
 # Capture the Chromium version now that it is installed.
-RUN bash /opt/gotenberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" chromium "$CHROMIUM_BIN_PATH" --version
+RUN bash /opt/gootrjberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" chromium "$CHROMIUM_BIN_PATH" --version
 
-USER gotenberg
-WORKDIR /home/gotenberg
+USER gootrjberg
+WORKDIR /home/gootrjberg
 
 # Default API port.
 EXPOSE 3000
 
 ENTRYPOINT [ "/usr/bin/tini", "--" ]
-CMD [ "gotenberg" ]
+CMD [ "gootrjberg" ]
 
 # ----------------------------------------------
 # Final stage: LibreOffice only
 # ----------------------------------------------
-FROM common-stage AS gotenberg-libreoffice
+FROM common-stage AS gootrjberg-libreoffice
 
 ARG GOTENBERG_VERSION=snapshot
 
-LABEL org.opencontainers.image.title="Gotenberg (LibreOffice)" \
+LABEL org.opencontainers.image.title="gootrjberg (LibreOffice)" \
     org.opencontainers.image.description="A Docker-based API for converting documents to PDF — LibreOffice variant." \
     org.opencontainers.image.version="$GOTENBERG_VERSION" \
     org.opencontainers.image.authors="Julien Neuhart <neuhart.julien@gmail.com>" \
-    org.opencontainers.image.documentation="https://gotenberg.dev" \
-    org.opencontainers.image.source="https://github.com/gotenberg/gotenberg"
+    org.opencontainers.image.documentation="https://github.com/rejoansardar23/gootrjberg#readme" \
+    org.opencontainers.image.source="https://github.com/rejoansardar23/gootrjberg"
 
 # Install LibreOffice.
 RUN echo "deb http://deb.debian.org/debian trixie-backports main" >> /etc/apt/sources.list \
@@ -316,8 +321,8 @@ RUN echo "deb http://deb.debian.org/debian trixie-backports main" >> /etc/apt/so
 
 # COPY instructions last to maximize cache reuse.
 
-# Copy the Gotenberg binary (LibreOffice variant, no Chromium modules).
-COPY --link --from=gotenberg-binary-stage /home/gotenberg-libreoffice /usr/bin/gotenberg
+# Copy the gootrjberg binary (LibreOffice variant, no Chromium modules).
+COPY --link --from=gootrjberg-binary-stage /home/gootrjberg-libreoffice /usr/bin/gootrjberg
 
 # Copy lok.
 COPY --link --from=lok-binary-stage /home/lok /usr/bin/lok
@@ -326,17 +331,17 @@ ENV LIBREOFFICE_BIN_PATH=/usr/lib/libreoffice/program/soffice.bin
 ENV LOK_BIN_PATH=/usr/bin/lok
 
 # Capture the LibreOffice and lok versions now that they are installed.
-RUN bash /opt/gotenberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" libreoffice-api "$LIBREOFFICE_BIN_PATH" --version \
-    && bash /opt/gotenberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" lok "$LOK_BIN_PATH" --version
+RUN bash /opt/gootrjberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" libreoffice-api "$LIBREOFFICE_BIN_PATH" --version \
+    && bash /opt/gootrjberg/capture-version.sh "$GOTENBERG_VERSIONS_DIR_PATH" lok "$LOK_BIN_PATH" --version
 
-USER gotenberg
-WORKDIR /home/gotenberg
+USER gootrjberg
+WORKDIR /home/gootrjberg
 
 # Default API port.
 EXPOSE 3000
 
 ENTRYPOINT [ "/usr/bin/tini", "--" ]
-CMD [ "gotenberg" ]
+CMD [ "gootrjberg" ]
 
 # ==============================================================
 # Cloud Run variants
@@ -345,14 +350,14 @@ CMD [ "gotenberg" ]
 # ----------------------------------------------
 # Cloud Run: full (Chromium + LibreOffice)
 # ----------------------------------------------
-FROM gotenberg AS gotenberg-cloudrun
+FROM gootrjberg AS gootrjberg-cloudrun
 
 USER root
 
-# For security reasons, the non-root user gotenberg does not own the Tini binary by default.
+# For security reasons, the non-root user gootrjberg does not own the Tini binary by default.
 # However, some providers like Cloud Run from Google Cloud cannot start a Docker container in that case.
 # See https://github.com/gotenberg/gotenberg/issues/90#issuecomment-543551353.
-RUN chown gotenberg: /usr/bin/tini
+RUN chown gootrjberg: /usr/bin/tini
 
 ENV API_PORT_FROM_ENV=PORT
 ENV CHROMIUM_AUTO_START=true
@@ -361,16 +366,16 @@ ENV WEBHOOK_ENABLE_SYNC_MODE=true
 ENV GOTENBERG_BUILD_DEBUG_DATA=false
 ENV LOG_STD_ENABLE_GCP_FIELDS=true
 
-USER gotenberg
+USER gootrjberg
 
 # ----------------------------------------------
 # Cloud Run: Chromium only
 # ----------------------------------------------
-FROM gotenberg-chromium AS gotenberg-cloudrun-chromium
+FROM gootrjberg-chromium AS gootrjberg-cloudrun-chromium
 
 USER root
 
-RUN chown gotenberg: /usr/bin/tini
+RUN chown gootrjberg: /usr/bin/tini
 
 ENV API_PORT_FROM_ENV=PORT
 ENV CHROMIUM_AUTO_START=true
@@ -378,16 +383,16 @@ ENV WEBHOOK_ENABLE_SYNC_MODE=true
 ENV GOTENBERG_BUILD_DEBUG_DATA=false
 ENV LOG_STD_ENABLE_GCP_FIELDS=true
 
-USER gotenberg
+USER gootrjberg
 
 # ----------------------------------------------
 # Cloud Run: LibreOffice only
 # ----------------------------------------------
-FROM gotenberg-libreoffice AS gotenberg-cloudrun-libreoffice
+FROM gootrjberg-libreoffice AS gootrjberg-cloudrun-libreoffice
 
 USER root
 
-RUN chown gotenberg: /usr/bin/tini
+RUN chown gootrjberg: /usr/bin/tini
 
 ENV API_PORT_FROM_ENV=PORT
 ENV LIBREOFFICE_AUTO_START=true
@@ -395,7 +400,7 @@ ENV WEBHOOK_ENABLE_SYNC_MODE=true
 ENV GOTENBERG_BUILD_DEBUG_DATA=false
 ENV LOG_STD_ENABLE_GCP_FIELDS=true
 
-USER gotenberg
+USER gootrjberg
 
 # ==============================================================
 # AWS Lambda variants
@@ -404,7 +409,7 @@ USER gotenberg
 # ----------------------------------------------
 # AWS Lambda: full (Chromium + LibreOffice)
 # ----------------------------------------------
-FROM gotenberg AS gotenberg-aws-lambda
+FROM gootrjberg AS gootrjberg-aws-lambda
 
 USER root
 
@@ -417,12 +422,12 @@ ENV API_PORT_FROM_ENV=AWS_LWA_PORT
 ENV WEBHOOK_ENABLE_SYNC_MODE=true
 ENV GOTENBERG_BUILD_DEBUG_DATA=false
 
-USER gotenberg
+USER gootrjberg
 
 # ----------------------------------------------
 # AWS Lambda: Chromium only
 # ----------------------------------------------
-FROM gotenberg-chromium AS gotenberg-aws-lambda-chromium
+FROM gootrjberg-chromium AS gootrjberg-aws-lambda-chromium
 
 USER root
 
@@ -435,12 +440,12 @@ ENV API_PORT_FROM_ENV=AWS_LWA_PORT
 ENV WEBHOOK_ENABLE_SYNC_MODE=true
 ENV GOTENBERG_BUILD_DEBUG_DATA=false
 
-USER gotenberg
+USER gootrjberg
 
 # ----------------------------------------------
 # AWS Lambda: LibreOffice only
 # ----------------------------------------------
-FROM gotenberg-libreoffice AS gotenberg-aws-lambda-libreoffice
+FROM gootrjberg-libreoffice AS gootrjberg-aws-lambda-libreoffice
 
 USER root
 
@@ -453,4 +458,4 @@ ENV API_PORT_FROM_ENV=AWS_LWA_PORT
 ENV WEBHOOK_ENABLE_SYNC_MODE=true
 ENV GOTENBERG_BUILD_DEBUG_DATA=false
 
-USER gotenberg
+USER gootrjberg

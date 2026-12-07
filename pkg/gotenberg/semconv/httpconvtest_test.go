@@ -23,7 +23,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata/metricdatatest"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg/semconv"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg/semconv"
 )
 
 func TestNewTraceRequest(t *testing.T) {

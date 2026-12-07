@@ -8,8 +8,8 @@ import (
 	"github.com/dlclark/regexp2/v2"
 	flag "github.com/spf13/pflag"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 func init() {

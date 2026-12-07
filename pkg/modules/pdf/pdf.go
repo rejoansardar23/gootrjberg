@@ -9,11 +9,11 @@ import (
 	"time"
 
 	"github.com/dlclark/regexp2/v2"
-	litho "github.com/gotenberg/litho/pkg/pdf"
+	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 	flag "github.com/spf13/pflag"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 func init() {
@@ -142,7 +142,7 @@ func lithoVersion() string {
 	}
 
 	for _, dep := range info.Deps {
-		if dep.Path != "github.com/gotenberg/litho" {
+		if dep.Path != "github.com/rejoansardar23/vendor-gootenberg-litho" {
 			continue
 		}
 		if dep.Replace != nil {

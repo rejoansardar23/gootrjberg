@@ -1,6 +1,7 @@
 name: Continuous Integration
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
@@ -9,16 +10,44 @@ on:
       - main
 
 concurrency:
-  group: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || 'main' }}
+  group: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || github.ref }}
   cancel-in-progress: true
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
+  build:
+    if: github.repository == 'rejoansardar23/gootrjberg'
+    name: Build Go packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+      - run: go build ./...
+
+  docker:
+    if: github.repository == 'rejoansardar23/gootrjberg'
+    name: Build and smoke test local image
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - run: docker compose -f docker-compose.local.yml config --quiet
+      - run: docker compose -f docker-compose.local.yml up --build -d
+      - name: Check the API
+        run: curl --fail --retry 12 --retry-all-errors --retry-delay 5 --max-time 10 http://localhost:3000/health
+      - if: always()
+        run: docker compose -f docker-compose.local.yml down
+
   lint:
+    if: github.repository == 'rejoansardar23/gootrjberg'
     name: Lint Golang codebase
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -32,8 +61,10 @@ jobs:
         run: make lint
 
   lint-prettier:
+    if: github.repository == 'rejoansardar23/gootrjberg'
     name: Lint non-Golang codebase
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -50,11 +81,13 @@ jobs:
         run: make lint-prettier
 
   test-unit:
+    if: github.repository == 'rejoansardar23/gootrjberg'
     needs:
       - lint
       - lint-prettier
     name: Run unit tests
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -68,11 +101,12 @@ jobs:
         run: make test-unit
 
   snapshot_amd64:
-    if: github.event_name == 'pull_request'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'pull_request')
     needs:
       - test-unit
     name: Snapshot linux/amd64
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -98,11 +132,12 @@ jobs:
           alternate_repository: snapshot
 
   snapshot_ppc64le:
-    if: github.event_name == 'pull_request'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'pull_request')
     needs:
       - test-unit
     name: Snapshot linux/ppc64le
     runs-on: ubuntu-24.04-ppc64le
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -128,11 +163,12 @@ jobs:
           alternate_repository: snapshot
 
   snapshot_386:
-    if: github.event_name == 'pull_request'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'pull_request')
     needs:
       - test-unit
     name: Snapshot linux/386
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -158,11 +194,12 @@ jobs:
           alternate_repository: snapshot
 
   snapshot_arm64:
-    if: github.event_name == 'pull_request'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'pull_request')
     needs:
       - test-unit
     name: Snapshot linux/arm64
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -188,11 +225,12 @@ jobs:
           alternate_repository: snapshot
 
   snapshot_arm_v7:
-    if: github.event_name == 'pull_request'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'pull_request')
     needs:
       - test-unit
     name: Snapshot linux/arm/v7
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -218,6 +256,7 @@ jobs:
           alternate_repository: snapshot
 
   merge_clean_snapshot_guard:
+    if: github.repository == 'gotenberg/gotenberg'
     needs:
       - snapshot_amd64
       - snapshot_386
@@ -226,6 +265,7 @@ jobs:
       - snapshot_arm_v7
     name: Secrets access check
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     outputs:
       continue: ${{ steps.check.outputs.continue }}
     steps:
@@ -239,7 +279,7 @@ jobs:
           fi
 
   merge_clean_snapshot_tags:
-    if: needs.merge_clean_snapshot_guard.outputs.continue == 'true'
+    if: github.repository == 'gotenberg/gotenberg' && (needs.merge_clean_snapshot_guard.outputs.continue == 'true')
     needs:
       - merge_clean_snapshot_guard
       - snapshot_amd64
@@ -249,6 +289,7 @@ jobs:
       - snapshot_arm_v7
     name: Merge and clean snapshot tags
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -303,11 +344,12 @@ jobs:
           tags: "${{ needs.snapshot_amd64.outputs.tags }},${{ needs.snapshot_386.outputs.tags }},${{ needs.snapshot_ppc64le.outputs.tags }},${{ needs.snapshot_arm64.outputs.tags }},${{ needs.snapshot_arm_v7.outputs.tags }},${{ needs.snapshot_amd64.outputs.tags_chromium }},${{ needs.snapshot_386.outputs.tags_chromium }},${{ needs.snapshot_ppc64le.outputs.tags_chromium }},${{ needs.snapshot_arm64.outputs.tags_chromium }},${{ needs.snapshot_arm_v7.outputs.tags_chromium }},${{ needs.snapshot_amd64.outputs.tags_libreoffice }},${{ needs.snapshot_386.outputs.tags_libreoffice }},${{ needs.snapshot_ppc64le.outputs.tags_libreoffice }},${{ needs.snapshot_arm64.outputs.tags_libreoffice }},${{ needs.snapshot_arm_v7.outputs.tags_libreoffice }},${{ needs.snapshot_amd64.outputs.tags_aws_lambda }},${{ needs.snapshot_arm64.outputs.tags_aws_lambda }},${{ needs.snapshot_amd64.outputs.tags_aws_lambda_chromium }},${{ needs.snapshot_arm64.outputs.tags_aws_lambda_chromium }},${{ needs.snapshot_amd64.outputs.tags_aws_lambda_libreoffice }},${{ needs.snapshot_arm64.outputs.tags_aws_lambda_libreoffice }}"
 
   edge_amd64:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs:
       - test-unit
     name: Edge linux/amd64
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -332,11 +374,12 @@ jobs:
           platform: linux/amd64
 
   edge_386:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs:
       - test-unit
     name: Edge linux/386
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -361,11 +404,12 @@ jobs:
           platform: linux/386
 
   edge_ppc64le:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs:
       - test-unit
     name: Edge linux/ppc64le
     runs-on: ubuntu-24.04-ppc64le
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -390,11 +434,12 @@ jobs:
           platform: linux/ppc64le
 
   edge_arm64:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs:
       - test-unit
     name: Edge linux/arm64
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -419,11 +464,12 @@ jobs:
           platform: linux/arm64
 
   edge_arm_v7:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'push' && github.ref == 'refs/heads/main')
     needs:
       - test-unit
     name: Edge linux/arm/v7
     runs-on: ubuntu-24.04-arm
+    timeout-minutes: 55
     outputs:
       tags: ${{ steps.build_test_push.outputs.tags }}
       tags_chromium: ${{ steps.build_test_push.outputs.tags_chromium }}
@@ -448,6 +494,7 @@ jobs:
           platform: linux/arm/v7
 
   merge_clean_edge_tags:
+    if: github.repository == 'gotenberg/gotenberg'
     needs:
       - edge_amd64
       - edge_386
@@ -456,6 +503,7 @@ jobs:
       - edge_arm_v7
     name: Merge and clean edge tags
     runs-on: ubuntu-latest
+    timeout-minutes: 55
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7

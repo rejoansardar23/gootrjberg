@@ -112,7 +112,7 @@ type Debuggable interface {
 //		gotenberg.MustRegisterModule(YourModule{})
 //	}
 //
-// Then, in the main command (github.com/gotenberg/gotenberg/v9/cmd/gotenberg),
+// Then, in the main command (github.com/rejoansardar23/gootrjberg/v9/cmd/gotenberg),
 // import the module:
 //
 //	imports (

@@ -7,9 +7,9 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gotenberg/litho/pkg/models"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // signatureDrop is the option of the stages that rewrite a PDF whole, or

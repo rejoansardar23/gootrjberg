@@ -6,14 +6,14 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // Stamp is a module adding the multipart/form-data route /forms/stamp. A
 // custom build registers it in an init function, then imports its package,
-// next to github.com/gotenberg/gotenberg/v9/pkg/standard, in a main calling
-// github.com/gotenberg/gotenberg/v9/cmd.Run.
+// next to github.com/rejoansardar23/gootrjberg/v9/pkg/standard, in a main calling
+// github.com/rejoansardar23/gootrjberg/v9/cmd.Run.
 type Stamp struct{}
 
 // Descriptor returns the module's descriptor.

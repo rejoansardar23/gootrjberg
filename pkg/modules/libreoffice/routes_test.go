@@ -15,9 +15,9 @@ import (
 
 	"github.com/labstack/echo/v5"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
-	libreofficeapi "github.com/gotenberg/gotenberg/v9/pkg/modules/libreoffice/api"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/pdf"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
+	libreofficeapi "github.com/rejoansardar23/gootrjberg/v9/pkg/modules/libreoffice/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/pdf"
 )
 
 // compoundFile writes a document whose header marks it as a compound file. Over

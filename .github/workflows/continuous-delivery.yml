@@ -9,6 +9,7 @@ permissions:
 
 jobs:
   release_amd64:
+    if: github.repository == 'gotenberg/gotenberg'
     name: Release linux/amd64
     runs-on: ubuntu-latest
     outputs:
@@ -36,6 +37,7 @@ jobs:
           skip_integrations_tests: true
 
   release_386:
+    if: github.repository == 'gotenberg/gotenberg'
     name: Release linux/386
     runs-on: ubuntu-latest
     outputs:
@@ -63,6 +65,7 @@ jobs:
           skip_integrations_tests: true
 
   release_ppc64le:
+    if: github.repository == 'gotenberg/gotenberg'
     name: Release linux/ppc64le
     runs-on: ubuntu-24.04-ppc64le
     outputs:
@@ -90,6 +93,7 @@ jobs:
           skip_integrations_tests: true
 
   release_arm64:
+    if: github.repository == 'gotenberg/gotenberg'
     name: Release linux/arm64
     runs-on: ubuntu-24.04-arm
     outputs:
@@ -117,6 +121,7 @@ jobs:
           skip_integrations_tests: true
 
   release_arm_v7:
+    if: github.repository == 'gotenberg/gotenberg'
     name: Release linux/arm/v7
     runs-on: ubuntu-24.04-arm
     outputs:
@@ -144,6 +149,7 @@ jobs:
           skip_integrations_tests: true
 
   merge_clean_release_tags:
+    if: github.repository == 'gotenberg/gotenberg'
     needs:
       - release_amd64
       - release_386

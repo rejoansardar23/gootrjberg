@@ -17,7 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg/semconv"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg/semconv"
 )
 
 type testServerReq struct {

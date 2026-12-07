@@ -8,11 +8,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gotenberg/litho/pkg/models"
-	litho "github.com/gotenberg/litho/pkg/pdf"
 	"github.com/labstack/echo/v5"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
+	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // pipeRoute returns an [api.Route] which runs the stages of the "stages" form

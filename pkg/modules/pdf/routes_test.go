@@ -13,10 +13,10 @@ import (
 	"testing"
 	"time"
 
-	"github.com/gotenberg/litho/pkg/models"
 	"github.com/labstack/echo/v5"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // serve runs route against a request context holding values and the named

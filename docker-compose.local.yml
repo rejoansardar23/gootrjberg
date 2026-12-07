@@ -1,0 +1,10 @@
+services:
+  gootrjberg:
+    image: gootrjberg:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: build/Dockerfile
+      target: gootrjberg
+    ports:
+      - "3000:3000"

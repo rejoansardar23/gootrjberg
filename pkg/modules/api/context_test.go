@@ -37,7 +37,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
 )
 
 // Propagate HTTP request context cancellation to processing modules to save resources
@@ -364,7 +364,7 @@ func TestNewContext_DownloadFromFailureCancelsSiblings(t *testing.T) {
 
 // An oversized downloadFrom array must be rejected at the trust boundary with
 // a 400, before any download goroutine is spawned.
-// https://github.com/gotenberg/gotenberg/security/advisories/GHSA-6vqw-2jgm-4x88
+// https://github.com/rejoansardar23/gootrjberg/security/advisories/GHSA-6vqw-2jgm-4x88
 func TestNewContext_DownloadFromMaxEntries(t *testing.T) {
 	var hits atomic.Int64
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -425,7 +425,7 @@ func TestNewContext_DownloadFromMaxEntries(t *testing.T) {
 
 // The number of in-flight downloadFrom fetches must never exceed the
 // configured concurrency limit, regardless of array length.
-// https://github.com/gotenberg/gotenberg/security/advisories/GHSA-6vqw-2jgm-4x88
+// https://github.com/rejoansardar23/gootrjberg/security/advisories/GHSA-6vqw-2jgm-4x88
 func TestNewContext_DownloadFromMaxConcurrency(t *testing.T) {
 	const (
 		downloads      = 8

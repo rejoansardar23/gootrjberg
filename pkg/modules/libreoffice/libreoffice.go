@@ -5,10 +5,10 @@ import (
 
 	flag "github.com/spf13/pflag"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
-	libreofficeapi "github.com/gotenberg/gotenberg/v9/pkg/modules/libreoffice/api"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/pdf"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
+	libreofficeapi "github.com/rejoansardar23/gootrjberg/v9/pkg/modules/libreoffice/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/pdf"
 )
 
 func init() {

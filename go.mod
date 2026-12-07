@@ -1,4 +1,4 @@
-module github.com/gotenberg/gotenberg/v9
+module github.com/rejoansardar23/gootrjberg/v9
 
 go 1.27.4
 
@@ -12,7 +12,6 @@ require (
 	github.com/gobwas/ws v1.5.0
 	github.com/gomarkdown/markdown v0.0.0-20261124143954-1814b856890d
 	github.com/google/uuid v1.6.0
-	github.com/gotenberg/litho v0.0.24
 	github.com/hashicorp/go-retryablehttp v0.7.8
 	github.com/labstack/echo/v5 v5.4.7
 	github.com/labstack/gommon v0.5.0
@@ -20,6 +19,7 @@ require (
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/moby/moby/api v1.57.0
 	github.com/moby/moby/client v0.6.3
+	github.com/rejoansardar23/vendor-gootenberg-litho v0.0.25-0.20261207184117-23482dba4136
 	github.com/shirou/gopsutil/v4 v4.26.11
 	github.com/spf13/pflag v1.1.0
 	github.com/stretchr/testify v1.12.1

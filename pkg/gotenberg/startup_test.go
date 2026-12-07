@@ -63,12 +63,10 @@ func TestStartup_Write(t *testing.T) {
 				}
 			}
 
-			if tc.banner != strings.Contains(out, bannerArt[1]) {
+			if tc.banner != strings.Contains(out, tagline) {
 				t.Errorf("banner shown = %t, want %t", !tc.banner, tc.banner)
 			}
-			if !tc.banner {
-				findLine(t, out, "  Gotenberg 9.0.0")
-			}
+			findLine(t, out, "  gootrjberg 9.0.0")
 			findLine(t, out, "  Ready in 1.834s. Press Ctrl+C to stop.")
 		})
 	}
@@ -95,7 +93,7 @@ func TestStartup_Log(t *testing.T) {
 		t.Fatalf("unmarshal %q: %v", buf.String(), err)
 	}
 
-	if record.Msg != "Gotenberg started" || record.Version != "9.0.0" || record.Duration != "1.834s" {
+	if record.Msg != "gootrjberg started" || record.Version != "9.0.0" || record.Duration != "1.834s" {
 		t.Errorf("record = %+v", record)
 	}
 	if record.Chromium.Version != "Chromium 148.0.7778.96" || record.Chromium.MaxConcurrency != 6 || record.LibreOffice.Start != "auto" {

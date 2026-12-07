@@ -12,23 +12,23 @@ import (
 	flag "github.com/spf13/pflag"
 	"golang.org/x/sync/errgroup"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
 )
 
 // telemetryShutdownTimeout bounds the final flush of spans, metrics, and logs.
 const telemetryShutdownTimeout = 5 * time.Second
 
-// Version is the... version of the Gotenberg application. We set it at the
+// Version is the... version of the gootrjberg application. We set it at the
 // build stage of the Docker image.
 var Version = "snapshot"
 
-// Run starts the Gotenberg application. Call this in the main of your program.
+// Run starts the gootrjberg application. Call this in the main of your program.
 func Run() {
 	startedAt := time.Now()
 	gotenberg.Version = Version
 
 	// Create the root FlagSet and adds the modules flags to it.
-	fs := flag.NewFlagSet("gotenberg", flag.ExitOnError)
+	fs := flag.NewFlagSet("gootrjberg", flag.ExitOnError)
 	fs.Bool("gotenberg-hide-banner", false, "Hide the ASCII art banner above the startup summary")
 	fs.Duration("gotenberg-graceful-shutdown-duration", time.Duration(30)*time.Second, "Set the graceful shutdown duration")
 	fs.Bool("gotenberg-build-debug-data", true, "Set if build data is needed")
@@ -36,9 +36,9 @@ func Run() {
 	// Logging & telemetry flags.
 	fs.String("log-level", gotenberg.InfoLoggingLevel, "Set the log level")
 	fs.String("log-fields-prefix", "", "Prepend a specified prefix to each log field key")
-	fs.String("log-std-format", gotenberg.AutoLoggingFormat, "Set the format of the logs Gotenberg writes to standard error")
+	fs.String("log-std-format", gotenberg.AutoLoggingFormat, "Set the format of the logs gootrjberg writes to standard error")
 	fs.Bool("log-std-enable-gcp-fields", false, "Use GCP-compatible field names in log output")
-	fs.String("log-std-level-case", gotenberg.LowerLevelCase, "Set the case of the level field in the logs Gotenberg writes to standard error, either lower or upper")
+	fs.String("log-std-level-case", gotenberg.LowerLevelCase, "Set the case of the level field in the logs gootrjberg writes to standard error, either lower or upper")
 
 	descriptors := gotenberg.GetModuleDescriptors()
 	for _, desc := range descriptors {
@@ -68,7 +68,7 @@ func Run() {
 	// Initialize telemetry (logging + OTEL).
 	serviceName := os.Getenv("OTEL_SERVICE_NAME")
 	if serviceName == "" {
-		serviceName = "gotenberg"
+		serviceName = "gootrjberg"
 	}
 
 	telemetryCfg := gotenberg.TelemetryConfig{

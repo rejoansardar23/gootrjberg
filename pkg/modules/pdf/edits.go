@@ -8,9 +8,9 @@ import (
 	"slices"
 	"strings"
 
-	litho "github.com/gotenberg/litho/pkg/pdf"
+	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 func (s *deleteStage) edit(_ context.Context, w *litho.Writer, env *runEnv) error {

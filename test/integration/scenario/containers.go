@@ -47,7 +47,7 @@ func PruneOrphanedNetworks(ctx context.Context) (int, error) {
 
 var (
 	// GotenbergDockerRepository is the repository of the image, such as
-	// "gotenberg/gotenberg".
+	// "rejoansardar23/gootrjberg".
 	GotenbergDockerRepository string
 	// GotenbergVersion is the version the image reports, such as in the
 	// Gotenberg-Version header.

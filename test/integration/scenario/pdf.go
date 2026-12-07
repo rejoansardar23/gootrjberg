@@ -12,8 +12,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gotenberg/litho/pkg/models"
-	litho "github.com/gotenberg/litho/pkg/pdf"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
+	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 )
 
 // The PDF assertions read the produced documents with litho, in process.

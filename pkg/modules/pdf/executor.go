@@ -15,13 +15,13 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/gotenberg/litho/pkg/models"
-	litho "github.com/gotenberg/litho/pkg/pdf"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
+	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
 )
 
 // Processor runs [Stages] on PDF documents with litho. It is safe for

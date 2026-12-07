@@ -9,23 +9,15 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/gotenberg/internal/log"
-	internalotel "github.com/gotenberg/gotenberg/v9/pkg/gotenberg/internal/otel"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg/internal/log"
+	internalotel "github.com/rejoansardar23/gootrjberg/v9/pkg/gotenberg/internal/otel"
 )
 
-// bannerArt is "Gotenberg" in the Small Slant figlet font. See
-// https://patorjk.com/software/taag/#p=display&f=Small%20Slant&t=Gotenberg.
-var bannerArt = []string{
-	`  _____     __           __`,
-	` / ___/__  / /____ ___  / /  ___ _______ _`,
-	`/ (_ / _ \/ __/ -_) _ \/ _ \/ -_) __/ _ ` + "`" + `/`,
-	`\___/\___/\__/\__/_//_/_.__/\__/_/  \_, /`,
-	`                                   /___/`,
-}
+const appName = "gootrjberg"
 
 const tagline = "Convert documents to PDF, then edit, sign, validate, and render them."
 
-// Startup describes a started Gotenberg process. [Startup.Write] renders it
+// Startup describes a started gootrjberg process. [Startup.Write] renders it
 // for a terminal, [Startup.Log] as a log record.
 type Startup struct {
 	version  string
@@ -93,15 +85,9 @@ func (s Startup) Write(w io.Writer, banner, color bool) error {
 	var b strings.Builder
 	b.WriteString("\n")
 
+	b.WriteString("  " + bold(appName+" "+s.version) + "\n\n")
 	if banner {
-		last := len(bannerArt) - 1
-		for _, line := range bannerArt[:last] {
-			b.WriteString("  " + line + "\n")
-		}
-		b.WriteString("  " + bannerArt[last] + "   " + bold(s.version) + "\n\n")
 		b.WriteString("  " + dim(tagline) + "\n\n")
-	} else {
-		b.WriteString("  " + bold("Gotenberg "+s.version) + "\n\n")
 	}
 
 	width := 0
@@ -148,7 +134,7 @@ func (s Startup) Log(ctx context.Context, logger *slog.Logger) {
 		attrs = append(attrs, slog.Group(r.id, fields...))
 	}
 
-	logger.InfoContext(ctx, "Gotenberg started", attrs...)
+	logger.InfoContext(ctx, "gootrjberg started", attrs...)
 }
 
 func (f ReportField) text() string {
@@ -174,5 +160,5 @@ func style(color bool, code string) func(string) string {
 // ProcessLogger returns the global logger for the process itself, as opposed
 // to a module's (see [Logger]).
 func ProcessLogger() *slog.Logger {
-	return log.Logger().With(slog.String("logger", "gotenberg"))
+	return log.Logger().With(slog.String("logger", "gootrjberg"))
 }

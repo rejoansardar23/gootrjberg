@@ -1,32 +1,18 @@
-<p align="center">
-    <img src="https://raw.githubusercontent.com/gotenberg/art/main/logo.png" alt="Gotenberg Logo" width="150" height="150" />
-    <h3 align="center">Gotenberg</h3>
-    <p align="center">A Docker-based API for PDF</p>
-    <p align="center">
-        <a href="https://hub.docker.com/r/gotenberg/gotenberg"><img alt="Total downloads (gotenberg/gotenberg)" src="https://img.shields.io/docker/pulls/gotenberg/gotenberg"></a>
-        <a href="https://github.com/gotenberg/gotenberg/actions/workflows/continuous-integration.yml"><img alt="Continuous Integration" src="https://github.com/gotenberg/gotenberg/actions/workflows/continuous-integration.yml/badge.svg"></a>
-        <a href="https://pkg.go.dev/github.com/gotenberg/gotenberg/v9"><img alt="Go Reference" src="https://pkg.go.dev/badge/github.com/gotenberg/gotenberg.svg"></a>
-    </p>
-    <p align="center">
-        <a href="https://trendshift.io/repositories/2996"><img src="https://trendshift.io/api/badge/repositories/2996" alt="gotenberg%2Fgotenberg | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
-    </p>
-    <p align="center">
-        <a href="https://gotenberg.dev/docs"><strong>Documentation</strong></a> &#183;
-        <a href="https://gotenberg.dev/docs/getting-started/installation#live-demo"><strong>Live Demo</strong></a> &#183;
-        <a href="https://github.com/gotenberg/gotenberg/discussions"><strong>Community</strong></a>
-    </p>
-</p>
+# gootrjberg
 
----
+[![Continuous Integration](https://github.com/rejoansardar23/gootrjberg/actions/workflows/continuous-integration.yml/badge.svg)](https://github.com/rejoansardar23/gootrjberg/actions/workflows/continuous-integration.yml)
+[![Go Reference](https://pkg.go.dev/badge/github.com/rejoansardar23/gootrjberg/v9.svg)](https://pkg.go.dev/github.com/rejoansardar23/gootrjberg/v9)
 
-**Gotenberg** is a Docker-based API for PDF. It converts web pages and office documents to PDF, then merges, stamps and signs them, makes them archival or accessible, and delivers them. Trusted in production by thousands of companies, and adopted by notable open-source projects.
+**gootrjberg** is a Docker-based API for PDF. It converts web pages and office documents to PDF, then merges, stamps and signs them, makes them archival or accessible, and delivers them.
 
 Send your files via `multipart/form-data`, get a PDF back. No need to manage Chromium, LibreOffice, or fonts yourself.
 
 ## Quick Start
 
 ```bash
-docker run --rm -p 3000:3000 gotenberg/gotenberg:9
+git clone https://github.com/rejoansardar23/gootrjberg.git
+cd gootrjberg
+docker compose -f docker-compose.local.yml up --build
 ```
 
 Convert a URL to PDF:
@@ -48,7 +34,7 @@ curl \
   -o invoice.pdf
 ```
 
-Coming from Gotenberg 8? `gotenberg/gotenberg:8` stays available, and the [upgrade guide](https://gotenberg.dev/docs/getting-started/upgrade) maps every route, field and flag to its Gotenberg 9 counterpart.
+The [upstream upgrade guide](https://gotenberg.dev/docs/getting-started/upgrade) describes API changes from version 8 to version 9.
 
 ## Features
 
@@ -60,18 +46,18 @@ Coming from Gotenberg 8? `gotenberg/gotenberg:8` stays available, and the [upgra
 - **Render pages as images**, and screenshots of URLs and HTML
 - **Read and write metadata, bookmarks and attachments**
 
-See the [full documentation](https://gotenberg.dev/docs).
+See the [upstream API documentation](https://gotenberg.dev/docs) for compatible routes and flags.
 
 ## Contributing
 
 - Contributing guide: [CONTRIBUTING.md](CONTRIBUTING.md)
-- Bug reports: [GitHub Issues](https://github.com/gotenberg/gotenberg/issues)
-- Questions and feedback: [GitHub Discussions](https://github.com/gotenberg/gotenberg/discussions)
+- Bug reports: [GitHub Issues](https://github.com/rejoansardar23/gootrjberg/issues)
+- Questions and feedback: [GitHub Discussions](https://github.com/rejoansardar23/gootrjberg/discussions)
 - Security vulnerabilities: [SECURITY.md](SECURITY.md)
 
 ## Sponsors
 
-If Gotenberg powers your workflow or your business, consider [**becoming a sponsor**](https://github.com/sponsors/gulien).
+If you want to support the original upstream project, consider [**becoming a sponsor**](https://github.com/sponsors/gulien).
 
 **Historic & GitHub Sponsors**
 
@@ -84,3 +70,11 @@ If Gotenberg powers your workflow or your business, consider [**becoming a spons
 
 - [Docker](https://docs.docker.com/docker-hub/repos/manage/trusted-content/dsos-program/)
 - [JetBrains](https://www.jetbrains.com/community/opensource/)
+
+## Source dependencies and licenses
+
+The local image builds the LibreOfficeKit CLI from a pinned commit of
+[vendor-gootenberg-lok](https://github.com/rejoansardar23/vendor-gootenberg-lok).
+The Go module pins [vendor-gootenberg-litho](https://github.com/rejoansardar23/vendor-gootenberg-litho)
+for PDF operations. The linked repositories provide the source and license
+terms for those components. Litho is available under the GNU AGPL v3.0.

@@ -9,7 +9,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/gotenberg/litho/pkg/models"
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
 )
 
 // ErrInvalidStages wraps every error about the stages a request describes: an

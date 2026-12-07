@@ -68,7 +68,7 @@ formatters:
       sections:
         - standard
         - default
-        - prefix(github.com/gotenberg/gotenberg/v9)
+        - prefix(github.com/rejoansardar23/gootrjberg/v9)
       custom-order: true
   exclusions:
     generated: lax

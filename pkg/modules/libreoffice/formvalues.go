@@ -9,9 +9,9 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/api"
-	libreofficeapi "github.com/gotenberg/gotenberg/v9/pkg/modules/libreoffice/api"
-	"github.com/gotenberg/gotenberg/v9/pkg/modules/pdf"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/api"
+	libreofficeapi "github.com/rejoansardar23/gootrjberg/v9/pkg/modules/libreoffice/api"
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/modules/pdf"
 )
 
 // The form fields take the values the /forms/pdf stages take for the same
