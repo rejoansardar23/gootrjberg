@@ -602,6 +602,10 @@ func (p *Processor) splitOne(ctx *api.Context, s *splitStage, d document, passwo
 
 		part, err := p.write(ctx, litho.NewPipeline().Open(r).Split(pages), []string{"split"}, fmt.Sprintf("%s_%d.pdf", base, len(parts)), signatureRemoval(s)...)
 		if err != nil {
+			// A canceled page walk can leave the writer with a partial page list.
+			if contextErr := ctx.Err(); contextErr != nil {
+				return nil, contextErr
+			}
 			return nil, err
 		}
 
