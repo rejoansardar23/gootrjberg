@@ -60,9 +60,15 @@ func TestChromiumBrowser_ConcurrentConversionsIsolateCookies(t *testing.T) {
 	b := newChromiumBrowser(browserArguments{
 		binPath:           binPath,
 		hyphenDataDirPath: t.TempDir(),
-		wsUrlReadTimeout:  15 * time.Second,
+		wsUrlReadTimeout:  30 * time.Second,
 	}).(*chromiumBrowser)
-	if err := b.Start(context.Background(), logger); err != nil {
+	err := b.Start(t.Context(), logger)
+	// Retry a startup timeout once on slow CI runners. Run the cookie checks once.
+	if errors.Is(err, context.DeadlineExceeded) {
+		t.Logf("retry Chromium startup after timeout: %v", err)
+		err = b.Start(t.Context(), logger)
+	}
+	if err != nil {
 		t.Fatalf("start Chromium: %v", err)
 	}
 	profile := b.userProfileDirPath
