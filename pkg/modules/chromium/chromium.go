@@ -799,6 +799,9 @@ func (mod *Chromium) spanAttrs(extra ...attribute.KeyValue) []attribute.KeyValue
 	return append(attrs, extra...)
 }
 
+// Healthy reports the same provider readiness as the module health check.
+func (mod *Chromium) Healthy() bool { return mod.supervisor != nil && mod.supervisor.Healthy() }
+
 // Checks adds a health check that verifies if Chromium is healthy.
 func (mod *Chromium) Checks() ([]health.CheckerOption, error) {
 	return []health.CheckerOption{

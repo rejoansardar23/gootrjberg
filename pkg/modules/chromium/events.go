@@ -422,7 +422,7 @@ func listenForEventResponseReceived(
 				logger.DebugContext(ctx, fmt.Sprintf("event EventResponseReceived fired for main page '%s': %s", gotenberg.RedactURL(ev.Response.URL), statusLine(ev.Response.Status, ev.Response.StatusText)))
 
 				if slices.Contains(options.failOnHttpStatusCodes, ev.Response.Status) {
-					options.failures.failMainPageStatus(errors.New(statusLine(ev.Response.Status, ev.Response.StatusText)))
+					options.failures.failMainPageStatus(mainPageStatusError{ev.Response.Status, ev.Response.StatusText})
 
 					// Cancel the task context so that any in-flight wait
 					// operations (waitForSelector, waitForExpression, etc.)
@@ -914,4 +914,16 @@ func runBatch(ctx context.Context, fn ...func() error) error {
 	}
 
 	return eg.Wait()
+}
+
+// Preserve the HTTP status through wrapping so callers can distinguish a
+// throttled origin or a temporary server error from invalid input.
+type mainPageStatusError struct {
+	code int64
+	text string
+}
+
+func (e mainPageStatusError) Error() string { return statusLine(e.code, e.text) }
+func (e mainPageStatusError) Retryable() bool {
+	return e.code == 429 || (e.code >= 500 && e.code <= 599)
 }

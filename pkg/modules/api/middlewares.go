@@ -499,7 +499,7 @@ func oidcAuthMiddleware(verifier *oidc.IDTokenVerifier) echo.MiddlewareFunc {
 				return echo.NewHTTPError(http.StatusUnauthorized, "a Bearer token is required in the Authorization header")
 			}
 
-			_, err := verifier.Verify(c.Request().Context(), rawToken)
+			token, err := verifier.Verify(c.Request().Context(), rawToken)
 			if err != nil {
 				if logger, ok := c.Get("logger").(*slog.Logger); ok && logger != nil {
 					logger.DebugContext(c.Request().Context(), "OIDC token verification failed", slog.Any("error", err))
@@ -508,6 +508,17 @@ func oidcAuthMiddleware(verifier *oidc.IDTokenVerifier) echo.MiddlewareFunc {
 				return echo.NewHTTPError(http.StatusUnauthorized, "the Bearer token is invalid")
 			}
 
+			// Only verified claims can supply a tenant identity to a scoped router.
+			// Other routes do not require these optional claims.
+			var claims struct {
+				TenantID string `json:"tenant_id"`
+				Role     string `json:"role"`
+			}
+			if err := token.Claims(&claims); err == nil && claims.TenantID != "" && token.Subject != "" {
+				c.Set("oidcTenantID", claims.TenantID)
+				c.Set("oidcSubject", token.Subject)
+				c.Set("oidcRole", claims.Role)
+			}
 			return next(c)
 		}
 	}

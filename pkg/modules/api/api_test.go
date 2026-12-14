@@ -2,9 +2,15 @@ package api
 
 import (
 	"bytes"
+	"context"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
+
+	"github.com/labstack/echo/v5"
 )
 
 func TestApi_Validate_Auth(t *testing.T) {
@@ -63,6 +69,126 @@ func TestApi_Validate_Auth(t *testing.T) {
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 				t.Fatalf("error = %v, want a substring %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestApi_Validate_Routes(t *testing.T) {
+	noop := func(c *echo.Context) error { return c.NoContent(http.StatusOK) }
+	base := func() *Api {
+		return &Api{
+			port:                3000,
+			rootPath:            "/",
+			correlationIdHeader: "Gotenberg-Trace",
+			archiveCfg:          archiveConfig{maxEntries: 10000, maxRatio: 100},
+		}
+	}
+
+	for _, tc := range []struct {
+		scenario string
+		routes   []Route
+		wantErr  string
+	}{
+		{
+			scenario: "same path with different methods is allowed",
+			routes: []Route{
+				{Method: http.MethodPost, Path: "/api/v2/items", Handler: noop},
+				{Method: http.MethodGet, Path: "/api/v2/items", Handler: noop},
+			},
+		},
+		{
+			scenario: "same path and same method is rejected",
+			routes: []Route{
+				{Method: http.MethodPost, Path: "/api/v2/items", Handler: noop},
+				{Method: http.MethodPost, Path: "/api/v2/items", Handler: noop},
+			},
+			wantErr: "already registered",
+		},
+		{
+			scenario: "reserved health path is rejected",
+			routes: []Route{
+				{Method: http.MethodGet, Path: "/health", Handler: noop},
+			},
+			wantErr: "already registered",
+		},
+		{
+			scenario: "reserved healthz path is rejected",
+			routes: []Route{
+				{Method: http.MethodGet, Path: "/healthz", Handler: noop},
+			},
+			wantErr: "already registered",
+		},
+		{
+			scenario: "reserved version path is rejected",
+			routes: []Route{
+				{Method: http.MethodGet, Path: "/version", Handler: noop},
+			},
+			wantErr: "already registered",
+		},
+		{
+			scenario: "reserved debug path is rejected",
+			routes: []Route{
+				{Method: http.MethodGet, Path: "/debug", Handler: noop},
+			},
+			wantErr: "already registered",
+		},
+	} {
+		t.Run(tc.scenario, func(t *testing.T) {
+			a := base()
+			a.routes = tc.routes
+
+			err := a.Validate()
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Fatalf("expected no error, got %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Fatalf("error = %v, want substring %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestApi_HealthzAlias(t *testing.T) {
+	a := &Api{
+		port:                             0,
+		bindIp:                           "127.0.0.1",
+		rootPath:                         "/",
+		timeout:                          5 * time.Second,
+		startTimeout:                     5 * time.Second,
+		correlationIdHeader:              "Gotenberg-Trace",
+		disableHealthCheckRouteTelemetry: true,
+		logger:                           slog.New(slog.DiscardHandler),
+	}
+
+	if err := a.Start(); err != nil {
+		t.Fatalf("Start failed: %v", err)
+	}
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = a.Stop(ctx)
+	})
+
+	for _, tc := range []struct {
+		method string
+		path   string
+	}{
+		{http.MethodGet, "/health"},
+		{http.MethodHead, "/health"},
+		{http.MethodGet, "/healthz"},
+		{http.MethodHead, "/healthz"},
+	} {
+		t.Run(tc.method+" "+tc.path, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			rec := httptest.NewRecorder()
+			a.srv.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("%s %s status = %d, want %d", tc.method, tc.path, rec.Code, http.StatusOK)
 			}
 		})
 	}

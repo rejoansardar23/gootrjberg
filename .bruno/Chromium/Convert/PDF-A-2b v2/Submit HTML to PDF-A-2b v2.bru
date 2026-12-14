@@ -1,0 +1,48 @@
+meta {
+  name: Submit HTML to PDF-A-2b v2
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/chromium-pdf-a-2b
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  Idempotency-Key: {{idempotencyKey}}
+  Authorization: Bearer {{bearerToken}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "source_type": "html",
+    "html": "<!doctype html><html><body><h1>Chromium PDF/A-2b v2</h1><p>Tenant-isolated archival render.</p></body></html>",
+    "pdf_profile": "PDF/A-2b",
+    "options": {
+      "paper_width": 8.27,
+      "paper_height": 11.69,
+      "margin_top": 0.39,
+      "margin_bottom": 0.39,
+      "margin_left": 0.39,
+      "margin_right": 0.39,
+      "print_background": true,
+      "wait_delay": "0s"
+    },
+    "async": false,
+    "metadata": {
+      "document_class": "invoice"
+    }
+  }
+}
+
+docs {
+  Submits a versioned RenderRequest (`schema_version: 2026-01-v2`) to `POST /api/v2/gootrjberg/chromium-pdf-a-2b`.
+  Set `async` to `true` to receive HTTP 202 Accepted and follow progress via the SSE events route.
+  Configure a tenant-bound bearer token. The server determines permissions from verified credentials.
+}
