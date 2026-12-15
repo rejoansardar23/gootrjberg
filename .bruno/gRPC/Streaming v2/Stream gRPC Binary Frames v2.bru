@@ -1,0 +1,49 @@
+meta {
+  name: Stream gRPC Binary Frames v2
+  type: http
+  seq: 4
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/grpc-streaming/stream
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/vnd.gootrjberg.grpc-stream.v1
+  X-Tenant-ID: {{tenantId}}
+  X-API-Version: 2026-01-v2
+  ~X-Correlation-ID: {{traceId}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "stream_topic": "pdf.render.stream",
+    "target_url": "https://hooks.example.com/gootrjberg/grpc-stream",
+    "payload": {
+      "document_format": "PDF/A-2b"
+    },
+    "chunks": [
+      {
+        "sequence": 1,
+        "content_type": "application/pdf",
+        "payload_base64": "JVBERi0xLjQK",
+        "final": true
+      }
+    ]
+  }
+}
+
+docs {
+  Initiates a direct binary gRPC-framed stream returning 5-byte length-prefixed
+  gRPC frames (1-byte compression flag 0x00 + 4-byte big-endian message length +
+  JSON-encoded GRPCStreamFrame bytes).
+  Includes X-Audit-Checksum and X-Fallback-Used response headers.
+}
