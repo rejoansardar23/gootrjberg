@@ -104,6 +104,14 @@ func newServer(ctx context.Context, workdir string) (*server, error) {
 	}
 
 	srv.POST("/webhook", webhookHandler)
+	srv.POST("/v2-callback", func(c *echo.Context) error {
+		body, err := io.ReadAll(c.Request().Body)
+		if err != nil {
+			return fmt.Errorf("read v2 callback: %w", err)
+		}
+		s.recordWebhook(newRequest(c.Request(), body), nil)
+		return c.NoContent(http.StatusOK)
+	})
 	srv.PATCH("/webhook", webhookHandler)
 	srv.PUT("/webhook", webhookHandler)
 

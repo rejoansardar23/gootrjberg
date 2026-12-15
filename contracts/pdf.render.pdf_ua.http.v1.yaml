@@ -1,0 +1,1000 @@
+openapi: 3.1.0
+info:
+  title: Gootrjberg PDF/UA Accessibility v2 API
+  version: 1.0.0
+  summary: OWN-01 contracts.pdf.render.http.v1 specification for PDF/UA Accessibility v2.
+  description: >
+    HTTP, Server-Sent Events (SSE), and artifact retrieval contract for Feature R01-F04
+    (PDF/UA Accessibility v2) under contract ID contracts.pdf.render.http.v1 (OWN-01).
+    Supports tenant isolation, idempotent submission, source-span grounded accessibility
+    reports, R38 degraded heuristic fallback, CloudEvents progress streaming, HMAC-SHA256
+    signed callbacks, and SHA-256 audit checksum chains.
+  contact:
+    name: Gootrjberg Platform Team
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+tags:
+  - name: PDFUAAccessibility
+    description: PDF/UA Accessibility v2 submission, status, report, SSE event stream, and artifact download endpoints.
+security:
+  - bearerAuth: []
+paths:
+  /api/v2/gootrjberg/pdf-ua-accessibility:
+    post:
+      operationId: submitPDFUAAnalysis
+      summary: Submit a PDF document for PDF/UA accessibility analysis and optional remediation
+      description: >
+        Validates tenant authentication, Idempotency-Key, PDF payload integrity, webhook URL
+        SSRF policy, and analysis options, then executes PDF/UA accessibility analysis
+        synchronously (200 JSON or inline SSE) or asynchronously (202) with report_url,
+        events_url, and artifact_url.
+      tags:
+        - PDFUAAccessibility
+      parameters:
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleWrite"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AnalysisRequest"
+      responses:
+        "200":
+          description: Analysis completed synchronously, streamed inline via SSE, or idempotent replay returned an existing job record.
+          headers:
+            X-Idempotency-Replayed:
+              description: Indicates whether the response was replayed from a prior request with the same Idempotency-Key ("true" or "false").
+              required: false
+              schema:
+                type: string
+                enum:
+                  - "true"
+                  - "false"
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateAnalysisResponse"
+            text/event-stream:
+              schema:
+                type: string
+                description: >
+                  Inline WHATWG EventSource stream emitting com.signet.r01.pdf_ua_accessibility.v1
+                  CloudEvents when the caller requests Accept: text/event-stream.
+              example: |
+                id: evt-0001
+                event: com.signet.r01.pdf_ua_accessibility.v1
+                data: {"specversion":"1.0","type":"com.signet.r01.pdf_ua_accessibility.v1","source":"/api/v2/gootrjberg/pdf-ua-accessibility","id":"evt-0001","time":"2026-12-14T04:00:00Z","subject":"job-123","tenant_id":"tenant-alpha","correlation_id":"corr-001","status":"completed","progress":100,"audit_checksum":"abc123","degraded_fallback_used":false,"score":98.5,"compliant":true}
+        "202":
+          description: Analysis accepted for asynchronous processing with report_url, events_url, and artifact_url.
+          headers:
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateAnalysisResponse"
+        "400":
+          description: Request payload failed schema validation or missing required headers.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing or invalid bearer token or tenant authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller lacks required role, tenant access is denied, or webhook URL blocked by SSRF policy.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Idempotency-Key was reused with a different canonical request payload.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "413":
+          description: Request body or encoded PDF exceeds the maximum permitted payload size.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Supplied binary input is not a valid PDF document or failed structural inspection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Concurrency or backpressure limit reached; retry after the interval indicated by Retry-After.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "502":
+          description: Upstream PDF/UA engine or enrichment provider returned an invalid response.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Service or upstream enrichment provider is temporarily unavailable and fallback is disabled.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v2/gootrjberg/pdf-ua-accessibility/{id}:
+    get:
+      operationId: getPDFUAJobStatus
+      summary: Get PDF/UA accessibility job status and checkpoint chain
+      description: >
+        Returns the tenant-scoped StateRecord including current status, checkpoints,
+        report summary, and SHA-256 audit checksum chain.
+      tags:
+        - PDFUAAccessibility
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleRead"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      responses:
+        "200":
+          description: Current state record for the requested PDF/UA accessibility job.
+          headers:
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "400":
+          description: Path parameter id is invalid or malformed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing or invalid authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller is not authorized to read this tenant's job (IDOR protection).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Job ID does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v2/gootrjberg/pdf-ua-accessibility/{id}/report:
+    get:
+      operationId: getPDFUAAccessibilityReport
+      summary: Get source-span grounded PDF/UA accessibility report
+      description: >
+        Returns the full AccessibilityReport with findings grounded in PDF source spans,
+        calibration metrics, model source, and report SHA-256 digest.
+      tags:
+        - PDFUAAccessibility
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleRead"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      responses:
+        "200":
+          description: Completed source-span grounded accessibility report.
+          headers:
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AccessibilityReport"
+        "400":
+          description: Path parameter id is invalid or malformed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing or invalid authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller is not authorized to read this tenant's report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Job ID or report does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Job has not completed yet or failed before generating a report.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v2/gootrjberg/pdf-ua-accessibility/{id}/events:
+    get:
+      operationId: streamPDFUAJobEvents
+      summary: Stream PDF/UA accessibility job CloudEvents over Server-Sent Events
+      description: >
+        Streams CloudEvents 1.0 envelopes of type com.signet.r01.pdf_ua_accessibility.v1
+        as text/event-stream frames. Supports resuming from a previous event via Last-Event-ID.
+      tags:
+        - PDFUAAccessibility
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleRead"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/LastEventID"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting com.signet.r01.pdf_ua_accessibility.v1 CloudEvents.
+          headers:
+            Cache-Control:
+              description: Disables proxy and client caching for live SSE frames.
+              schema:
+                type: string
+                example: no-cache
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            text/event-stream:
+              schema:
+                type: string
+                description: >
+                  WHATWG EventSource stream where each data frame encodes a JSON CloudEvent
+                  with type com.signet.r01.pdf_ua_accessibility.v1.
+              example: |
+                id: evt-0001
+                event: com.signet.r01.pdf_ua_accessibility.v1
+                data: {"specversion":"1.0","type":"com.signet.r01.pdf_ua_accessibility.v1","source":"/api/v2/gootrjberg/pdf-ua-accessibility","id":"evt-0001","time":"2026-12-14T04:00:00Z","subject":"job-123","tenant_id":"tenant-alpha","correlation_id":"corr-001","status":"completed","progress":100,"audit_checksum":"abc123","degraded_fallback_used":false,"score":98.5,"compliant":true}
+        "400":
+          description: Path parameter id is invalid or malformed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing or invalid authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller is not authorized to stream events for this tenant's job.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Job ID does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+  /api/v2/gootrjberg/pdf-ua-accessibility/{id}/artifact:
+    get:
+      operationId: downloadPDFUAArtifact
+      summary: Download remediated PDF/UA artifact
+      description: >
+        Downloads the PDF/UA remediated binary PDF artifact for a completed job.
+      tags:
+        - PDFUAAccessibility
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleRead"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      responses:
+        "200":
+          description: Remediated PDF binary artifact.
+          headers:
+            Content-Disposition:
+              description: Suggested filename for the downloaded PDF artifact.
+              schema:
+                type: string
+                example: attachment; filename="remediated.pdf"
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: Path parameter id is invalid or malformed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing or invalid authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller is not authorized to download this tenant's artifact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Job ID or artifact does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Job has not completed yet or did not produce a remediated PDF artifact.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Bearer token authenticated via local RBAC or OIDC policy.
+
+  headers:
+    GotenbergTrace:
+      description: Distributed trace identifier propagated with the request.
+      schema:
+        type: string
+    RetryAfter:
+      description: Delay in seconds before the client should retry the request.
+      schema:
+        type: string
+        example: "5"
+
+  parameters:
+    JobID:
+      name: id
+      in: path
+      required: true
+      description: Unique identifier of the PDF/UA accessibility job.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    XTenantID:
+      name: X-Tenant-ID
+      in: header
+      required: false
+      description: Optional tenant identifier header for strict tenant isolation (inferred from bearer token when omitted).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    XTenantRoleWrite:
+      name: X-Tenant-Role
+      in: header
+      required: false
+      description: Optional RBAC role header for write operations (render:write).
+      schema:
+        type: string
+        example: render:write
+    XTenantRoleRead:
+      name: X-Tenant-Role
+      in: header
+      required: false
+      description: Optional RBAC role header for read operations (render:read).
+      schema:
+        type: string
+        example: render:read
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Unique idempotency key for safe request retries and deduplication.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    Authorization:
+      name: Authorization
+      in: header
+      required: false
+      description: Bearer authorization header (Bearer <token>).
+      schema:
+        type: string
+    LastEventID:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: Last CloudEvent ID received by the client for SSE resumption.
+      schema:
+        type: string
+    GotenbergTrace:
+      name: Gotenberg-Trace
+      in: header
+      required: false
+      description: Optional client-supplied trace ID for request correlation.
+      schema:
+        type: string
+
+  schemas:
+    CreateAnalysisResponse:
+      allOf:
+        - $ref: "#/components/schemas/StateRecord"
+        - type: object
+          required:
+            - report_url
+            - events_url
+            - artifact_url
+          properties:
+            report_url:
+              type: string
+              format: uri-reference
+              description: Relative or absolute URL to retrieve the source-span grounded accessibility report.
+            events_url:
+              type: string
+              format: uri-reference
+              description: Relative or absolute URL to the job SSE CloudEvents stream.
+            artifact_url:
+              type: string
+              format: uri-reference
+              description: Relative or absolute URL to download the remediated PDF artifact.
+
+    AnalysisRequest:
+      type: object
+      required:
+        - schema_version
+        - filename
+        - pdf_base64
+        - options
+      properties:
+        schema_version:
+          type: string
+          description: Contract schema version identifier.
+          example: 2026-01-v2
+        filename:
+          type: string
+          description: Logical filename of the input PDF.
+          example: report.pdf
+        pdf_base64:
+          type: string
+          format: byte
+          description: Base64-encoded PDF document bytes to analyze.
+        options:
+          $ref: "#/components/schemas/AnalysisOptions"
+        webhook_url:
+          type: string
+          format: uri
+          description: Optional HTTPS/HTTP webhook callback URL for signed CloudEvent delivery (subject to SSRF filtering).
+        async:
+          type: boolean
+          description: When true, executes analysis asynchronously and returns 202 Accepted.
+          default: false
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+          description: Optional caller-defined string key-value metadata.
+
+    AnalysisOptions:
+      type: object
+      properties:
+        profile:
+          type: string
+          description: Target PDF/UA conformance profile.
+          enum:
+            - PDF/UA-1
+            - PDF/UA-2
+          default: PDF/UA-1
+        language:
+          type: string
+          description: BCP 47 document language tag applied during validation or remediation.
+          example: en-US
+        remediate:
+          type: boolean
+          description: When true, produces a remediated PDF/UA artifact alongside the report.
+          default: false
+        check_contrast:
+          type: boolean
+          description: When true, evaluates text and foreground contrast rules.
+          default: false
+        use_r38_router:
+          type: boolean
+          description: When true, requests optional R38 AI enrichment with automatic degraded heuristic fallback.
+          default: false
+        min_confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Minimum calibrated confidence threshold in [0, 1] for reported findings.
+
+    AccessibilityReport:
+      type: object
+      required:
+        - schema_version
+        - profile
+        - compliant
+        - score
+        - confidence
+        - model_source
+        - page_count
+        - tagged
+        - language
+        - title
+        - findings
+        - calibration
+        - report_sha256
+        - analyzed_at
+      properties:
+        schema_version:
+          type: string
+          description: Report schema version identifier.
+          example: 2026-01-v2
+        profile:
+          type: string
+          description: Evaluated PDF/UA profile (PDF/UA-1 or PDF/UA-2).
+        compliant:
+          type: boolean
+          description: True when zero blocking PDF/UA violations remain.
+        score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: Normalized accessibility compliance score from 0 to 100.
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Aggregate calibrated report confidence in [0, 1].
+        model_source:
+          type: string
+          description: Identifier of the analyzer or R38 model source that produced the report.
+        page_count:
+          type: integer
+          minimum: 1
+          description: Total number of pages inspected in the PDF document.
+        tagged:
+          type: boolean
+          description: True when the PDF declares a valid structure tree.
+        language:
+          type: string
+          description: Detected or applied BCP 47 document language tag.
+        title:
+          type: string
+          description: Document title extracted from PDF metadata.
+        findings:
+          type: array
+          items:
+            $ref: "#/components/schemas/AccessibilityFinding"
+          description: Ordered list of source-span grounded accessibility findings.
+        calibration:
+          $ref: "#/components/schemas/CalibrationMetrics"
+        report_sha256:
+          type: string
+          description: SHA-256 hex digest of the canonicalized report payload.
+        analyzed_at:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp when analysis completed.
+
+    AccessibilityFinding:
+      type: object
+      required:
+        - rule_id
+        - clause
+        - category
+        - severity
+        - passed
+        - message
+        - recommendation
+        - confidence
+        - source_span
+      properties:
+        rule_id:
+          type: string
+          description: PDF/UA or Matterhorn protocol rule identifier.
+          example: ISO-14289-1:7.1-1
+        clause:
+          type: string
+          description: ISO 14289-1 or ISO 14289-2 specification clause.
+          example: "7.1"
+        category:
+          type: string
+          description: Logical rule category such as structure, metadata, language, or contrast.
+        severity:
+          type: string
+          enum:
+            - critical
+            - major
+            - minor
+            - info
+          description: Impact level of the accessibility finding.
+        passed:
+          type: boolean
+          description: True when the PDF satisfied this accessibility rule.
+        message:
+          type: string
+          description: Clear, actionable description of the accessibility check result.
+        recommendation:
+          type: string
+          description: Actionable remediation guidance for failing checks.
+        confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Calibrated detector confidence score in [0, 1].
+        source_span:
+          $ref: "#/components/schemas/SourceSpan"
+
+    SourceSpan:
+      type: object
+      required:
+        - page
+        - object_ref
+        - tag_path
+        - byte_offset
+        - byte_length
+        - char_start
+        - char_end
+        - excerpt
+      properties:
+        page:
+          type: integer
+          minimum: 1
+          description: 1-indexed PDF page number containing the finding.
+        object_ref:
+          type: string
+          description: Indirect PDF object reference such as "12 0 R".
+        tag_path:
+          type: string
+          description: Structure tree path to the affected PDF element.
+        byte_offset:
+          type: integer
+          minimum: 0
+          description: Byte offset within the input PDF stream where the element was located.
+        byte_length:
+          type: integer
+          minimum: 0
+          description: Byte length of the matched PDF span.
+        char_start:
+          type: integer
+          minimum: 0
+          description: Start character offset within the extracted excerpt window.
+        char_end:
+          type: integer
+          minimum: 0
+          description: End character offset within the extracted excerpt window.
+        excerpt:
+          type: string
+          description: Short bounded text or tag excerpt grounded in the source PDF.
+
+    CalibrationMetrics:
+      type: object
+      required:
+        - raw_score
+        - calibrated_score
+        - mean_confidence
+        - calibration_method
+        - grounded_span_count
+        - total_checks
+        - passed_checks
+        - failed_checks
+      properties:
+        raw_score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: Uncalibrated raw compliance score.
+        calibrated_score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 100
+          description: Post-calibration compliance score.
+        mean_confidence:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+          description: Mean confidence across all evaluated findings.
+        calibration_method:
+          type: string
+          description: Name of the score calibration method applied.
+        grounded_span_count:
+          type: integer
+          minimum: 0
+          description: Count of findings backed by verified PDF source spans.
+        total_checks:
+          type: integer
+          minimum: 0
+          description: Total number of PDF/UA checks evaluated.
+        passed_checks:
+          type: integer
+          minimum: 0
+          description: Number of PDF/UA checks that passed.
+        failed_checks:
+          type: integer
+          minimum: 0
+          description: Number of PDF/UA checks that failed.
+
+    StateRecord:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - idempotency_key
+        - status
+        - filename
+        - profile
+        - payload_sha256
+        - pdf_sha256
+        - audit_checksum
+        - prev_checksum
+        - step_count
+        - degraded_fallback_used
+        - has_remediated_artifact
+        - webhook_delivered
+        - correlation_id
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: Unique PDF/UA accessibility job identifier.
+        tenant_id:
+          type: string
+          description: Owning tenant identifier.
+        idempotency_key:
+          type: string
+          description: Idempotency key supplied during job creation.
+        status:
+          type: string
+          enum:
+            - pending
+            - validated
+            - analyzing
+            - scoring
+            - completed
+            - degraded_fallback
+            - failed
+          description: Current finite-state-machine status of the job.
+        filename:
+          type: string
+          description: Sanitized filename of the submitted PDF.
+        profile:
+          type: string
+          description: Requested PDF/UA profile (PDF/UA-1 or PDF/UA-2).
+        webhook_url_redacted:
+          type: string
+          description: Redacted webhook callback URL if configured.
+        payload_json:
+          type: object
+          additionalProperties: true
+          description: Optional canonicalized payload summary.
+        payload_sha256:
+          type: string
+          description: Canonical SHA-256 digest of the submission request payload.
+        pdf_sha256:
+          type: string
+          description: SHA-256 hex digest of the decoded input PDF bytes.
+        audit_checksum:
+          type: string
+          description: Current head SHA-256 checksum of the audit chain.
+        prev_checksum:
+          type: string
+          description: Previous SHA-256 checksum in the audit chain.
+        step_count:
+          type: integer
+          minimum: 0
+          description: Number of completed FSM state transitions.
+        degraded_fallback_used:
+          type: boolean
+          description: True when R38 degraded heuristic fallback completed the job.
+        has_remediated_artifact:
+          type: boolean
+          description: True when a remediated PDF artifact is available for download.
+        remediated_pdf_bytes:
+          type: integer
+          minimum: 0
+          description: Size in bytes of the remediated PDF artifact.
+        remediated_pdf_sha256:
+          type: string
+          description: SHA-256 hex digest of the remediated PDF artifact when available.
+        webhook_delivered:
+          type: boolean
+          description: True when the signed callback webhook was delivered successfully.
+        webhook_http_status:
+          type: integer
+          description: HTTP status code returned by the webhook callback receiver.
+        report:
+          $ref: "#/components/schemas/AccessibilityReport"
+        checkpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/StateCheckpoint"
+          description: Ordered list of checksummed state transitions.
+        correlation_id:
+          type: string
+          description: Request correlation and trace identifier.
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"
+        created_at:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp when the job was created.
+        updated_at:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp of the latest state transition.
+
+    StateCheckpoint:
+      type: object
+      required:
+        - sequence
+        - from
+        - to
+        - timestamp
+        - checksum
+        - detail
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+          description: Monotonically increasing checkpoint sequence number.
+        from:
+          type: string
+          description: Prior FSM status before this transition.
+        to:
+          type: string
+          description: New FSM status after this transition.
+        timestamp:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp of the checkpoint.
+        checksum:
+          type: string
+          description: SHA-256 checksum binding the prior checksum, sequence, statuses, and timestamp.
+        detail:
+          type: string
+          description: Short diagnostic note explaining the transition.
+
+    CloudEvent:
+      type: object
+      required:
+        - specversion
+        - type
+        - source
+        - id
+        - time
+        - subject
+        - tenant_id
+        - correlation_id
+        - status
+        - progress
+        - audit_checksum
+        - degraded_fallback_used
+      properties:
+        specversion:
+          type: string
+          enum:
+            - "1.0"
+          description: CloudEvents specification version.
+        type:
+          type: string
+          description: CloudEvent type identifier.
+          example: com.signet.r01.pdf_ua_accessibility.v1
+        source:
+          type: string
+          description: Event producer URI reference.
+          example: /api/v2/gootrjberg/pdf-ua-accessibility
+        id:
+          type: string
+          description: Unique CloudEvent identifier (also emitted as SSE id).
+        time:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp when the event occurred.
+        subject:
+          type: string
+          description: Job identifier that the event describes.
+        tenant_id:
+          type: string
+          description: Owning tenant identifier.
+        correlation_id:
+          type: string
+          description: Request correlation identifier.
+        status:
+          type: string
+          description: Current FSM analysis status.
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Completion percentage from 0 to 100.
+        audit_checksum:
+          type: string
+          description: Audit checksum at the time of this event.
+        degraded_fallback_used:
+          type: boolean
+          description: True when R38 degraded heuristic fallback is active.
+        score:
+          type: number
+          format: double
+          description: Final compliance score when available.
+        compliant:
+          type: boolean
+          description: Final compliance result when available.
+        data:
+          type: object
+          additionalProperties: true
+          description: Additional structured JSON event payload.
+
+    ErrorEnvelope:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+        - degraded_fallback_used
+        - correlation_id
+      properties:
+        code:
+          type: string
+          description: Stable machine-readable OWN-01 error code.
+          example: OWN01_VALIDATION_FAILED
+        message:
+          type: string
+          description: Client-safe explanation of the error.
+        retryable:
+          type: boolean
+          description: Indicates whether retrying the request may succeed.
+        degraded_fallback_used:
+          type: boolean
+          description: Indicates whether degraded heuristic fallback was attempted or used.
+        correlation_id:
+          type: string
+          description: Trace or request correlation identifier.

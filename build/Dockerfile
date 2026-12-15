@@ -45,6 +45,7 @@ RUN go mod download \
 
 # Copy the source code.
 COPY cmd ./cmd
+COPY core ./core
 COPY pkg ./pkg
 
 RUN go build -o gootrjberg -ldflags "-s -w -X 'github.com/rejoansardar23/gootrjberg/v9/cmd.Version=$GOTENBERG_VERSION'" cmd/gootrjberg/main.go \
