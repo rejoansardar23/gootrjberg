@@ -1,0 +1,51 @@
+meta {
+  name: Submit Template Merge v2
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/template-merge-engine
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  Idempotency-Key: bruno-merge-v2-001
+  ~X-Correlation-ID: {{traceId}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "template_id": "invoice-standard-v2",
+    "tenant_id": "{{tenantId}}",
+    "policy_id": "default-strict-v1",
+    "signature_key_id": "{{signatureKeyId}}",
+    "signature_base64": "{{signatureBase64}}",
+    "sources": [
+      {
+        "name": "cover.pdf",
+        "pdf_base64": "JVBERi0xLjQKMSAwIG9iago8PCAvVHlwZSAvQ2F0YWxvZyAvUGFnZXMgMiAwIFIgPj4KZW5kb2JqCjIgMCBvYmoKPDwgL1R5cGUgL1BhZ2VzIC9LaWRzIFszIDAgUl0gL0NvdW50IDEgPj4KZW5kb2JqCjMgMCBvYmoKPDwgL1R5cGUgL1BhZ2UgL1BhcmVudCAyIDAgUiAvTWVkaWFCb3ggWzAgMCA2MTIgNzkyXSAvUmVzb3VyY2VzIDw8IC9Gb250IDw8IC9GMSA0IDAgUiA+PiA+PiAvQ29udGVudHMgNSAwIFIgPj4KZW5kb2JqCjQgMCBvYmoKPDwgL1R5cGUgL0ZvbnQgL1N1YnR5cGUgL1R5cGUxIC9CYXNlRm9udCAvSGVsdmV0aWNhID4+CmVuZG9iago1IDAgb2JqCjw8IC9MZW5ndGggNjMgPj4Kc3RyZWFtCkJUCi9GMSAxMiBUZgo3MiA3MjAgVGQKKFRlbXBsYXRlIE1lcmdlIEVuZ2luZSB2MiBTYW1wbGUpIFRqCkVUCmVuZHN0cmVhbQplbmRvYmoKeHJlZgowIDYKMDAwMDAwMDAwMCA2NTUzNSBmIAowMDAwMDAwMDA5IDAwMDAwIG4gCjAwMDAwMDAwNTggMDAwMDAgbiAKMDAwMDAwMDExNSAwMDAwMCBuIAowMDAwMDAwMjQxIDAwMDAwIG4gCjAwMDAwMDAzMTEgMDAwMDAgbiAKdHJhaWxlcgo8PCAvU2l6ZSA2IC9Sb290IDEgMCBSID4+CnN0YXJ0eHJlZgo0MjMKJSVFT0YK",
+        "expected_sha256": "37c6b4f08471d795e5d6aa800f35e795b6eb671aade337bcde51c329b63177cc"
+      }
+    ],
+    "variables": {
+      "customer": "Acme Corp",
+      "invoice_number": "INV-2026-0001"
+    },
+    "metadata": {
+      "title": "Invoice 2026-0001",
+      "author": "Gootrjberg Template Merge Engine"
+    },
+    "async": false,
+    "force_fallback": false
+  }
+}
