@@ -1,0 +1,26 @@
+meta {
+  name: Get PDF-A-2b v2 Job Status
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/chromium-pdf-a-2b/:id
+  body: none
+  auth: none
+}
+
+params:path {
+  id: {{jobId}}
+}
+
+headers {
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  Authorization: Bearer {{bearerToken}}
+}
+
+docs {
+  Retrieves the authoritative `StateRecord` and SHA-256 audit checkpoints for a Chromium PDF/A-2b v2 job.
+  The `X-Tenant-ID` header must match the owning tenant; cross-tenant requests are rejected to prevent IDOR.
+}

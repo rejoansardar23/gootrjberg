@@ -1,0 +1,23 @@
+meta {
+  name: Download PDF-UA Artifact v2
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/pdf-ua-accessibility/{{jobId}}/artifact
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  Accept: application/pdf
+  ~X-Tenant-Role: render:read
+}
+
+docs {
+  Downloads the remediated PDF/UA binary artifact (application/pdf) for a completed PDF/UA Accessibility v2 job.
+  Enable X-Tenant-Role (render:read) when testing role-based access control.
+}

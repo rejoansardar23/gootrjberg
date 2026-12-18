@@ -1,0 +1,27 @@
+meta {
+  name: Stream gRPC Job Events v2
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/grpc-streaming/{{jobId}}/events
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Accept: text/event-stream
+  X-Tenant-ID: {{tenantId}}
+  ~Last-Event-ID: 0
+  ~X-Request-ID: {{traceId}}
+}
+
+docs {
+  Subscribes to Server-Sent Events (SSE) emitting CloudEvents 1.0 lifecycle updates
+  for a gRPC streaming job. Supports resumption via the optional Last-Event-ID header.
+}

@@ -16,6 +16,7 @@ import (
 )
 
 type scenario struct {
+	render             renderScenario
 	resp               *httptest.ResponseRecorder
 	concurrentResps    []*httptest.ResponseRecorder
 	probeResps         []*httptest.ResponseRecorder
@@ -85,6 +86,7 @@ func (s *scenario) keepWorkdir(sc *godog.Scenario) {
 }
 
 func (s *scenario) reset(ctx context.Context) error {
+	s.render = renderScenario{}
 	s.resp = httptest.NewRecorder()
 	s.concurrentResps = nil
 	s.probeResps = nil
@@ -111,6 +113,8 @@ func (s *scenario) reset(ctx context.Context) error {
 // InitializeScenario registers the steps and hooks of a scenario.
 func InitializeScenario(ctx *godog.ScenarioContext) {
 	s := &scenario{}
+	s.registerRenderSteps(ctx)
+	s.registerV2(ctx)
 	ctx.Before(func(ctx context.Context, sc *godog.Scenario) (context.Context, error) {
 		// Under the run's directory, which TestMain removes even when a run is
 		// interrupted.

@@ -1,0 +1,21 @@
+meta {
+  name: Download Merged Artifact v2
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/template-merge-engine/{{jobId}}/artifact
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Accept: application/pdf
+  X-Tenant-ID: {{tenantId}}
+  ~X-Correlation-ID: {{traceId}}
+}

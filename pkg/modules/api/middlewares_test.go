@@ -654,7 +654,7 @@ func TestOidcAuthMiddleware(t *testing.T) {
 
 	claims := func(issuer, aud string, expiresIn time.Duration) string {
 		now := time.Now()
-		return fmt.Sprintf(`{"iss":%q,"aud":%q,"sub":"user","exp":%d,"iat":%d}`,
+		return fmt.Sprintf(`{"iss":%q,"aud":%q,"sub":"user","tenant_id":"tenant-a","role":"render:write","exp":%d,"iat":%d}`,
 			issuer, aud, now.Add(expiresIn).Unix(), now.Unix())
 	}
 	sign := func(claims string) string {
@@ -692,6 +692,9 @@ func TestOidcAuthMiddleware(t *testing.T) {
 			c := echo.New().NewContext(req, httptest.NewRecorder())
 
 			handler := oidcAuthMiddleware(verifier)(func(c *echo.Context) error {
+				if c.Get("oidcTenantID") != "tenant-a" || c.Get("oidcRole") != "render:write" || c.Get("oidcSubject") != "user" {
+					t.Fatal("missing verified tenant, role or subject")
+				}
 				return c.NoContent(http.StatusOK)
 			})
 

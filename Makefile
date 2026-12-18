@@ -160,6 +160,7 @@ KEEP_FAILED=
 # api-limits
 # api-archives
 # chromium-concurrent
+# chromium-pdf-a-2b-v2
 # chromium-convert-html
 # chromium-image-deduplication
 # chromium-convert-markdown

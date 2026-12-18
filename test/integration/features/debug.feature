@@ -18,7 +18,21 @@ Feature: /debug
         "version": "{version}",
         "timezone": "UTC",
         "architecture": "ignore",
-        "modules": ["api", "chromium", "libreoffice", "libreoffice-api", "pdf", "webhook"],
+        "modules": [
+          "api",
+          "chromium",
+          "chromium_pdf_a_2b",
+          "grpc-streaming",
+          "libreoffice",
+          "libreoffice-api",
+          "libreoffice_office_to_pdf",
+          "pdf",
+          "pdf_ua_accessibility",
+          "signed_webhook_pipelines",
+          "template_merge_engine",
+          "webhook",
+          "worker_pool_isolation"
+        ],
         "modules_additional_data": {
           "chromium": {
             "version": "ignore"
@@ -73,6 +87,11 @@ Feature: /debug
           "chromium-max-concurrency": "6",
           "chromium-max-memory": "",
           "chromium-max-queue-size": "0",
+          "chromium-pdf-a-2b-auth-mode": "local-rbac",
+          "chromium-pdf-a-2b-disable-routes": "false",
+          "chromium-pdf-a-2b-enable-fallback": "true",
+          "chromium-pdf-a-2b-max-concurrent-jobs": "4",
+          "chromium-pdf-a-2b-state-file": "",
           "chromium-proxy-server": "",
           "chromium-restart-after": "100",
           "chromium-shared-browser-context": "false",
@@ -128,7 +147,21 @@ Feature: /debug
         "version": "{version}",
         "timezone": "America/New_York",
         "architecture": "ignore",
-        "modules": ["api", "chromium", "libreoffice", "libreoffice-api", "pdf", "webhook"],
+        "modules": [
+          "api",
+          "chromium",
+          "chromium_pdf_a_2b",
+          "grpc-streaming",
+          "libreoffice",
+          "libreoffice-api",
+          "libreoffice_office_to_pdf",
+          "pdf",
+          "pdf_ua_accessibility",
+          "signed_webhook_pipelines",
+          "template_merge_engine",
+          "webhook",
+          "worker_pool_isolation"
+        ],
         "modules_additional_data": {
           "chromium": {
             "version": "ignore"
@@ -183,6 +216,11 @@ Feature: /debug
           "chromium-max-queue-size": "0",
           "chromium-max-concurrency": "6",
           "chromium-max-memory": "",
+          "chromium-pdf-a-2b-auth-mode": "local-rbac",
+          "chromium-pdf-a-2b-disable-routes": "false",
+          "chromium-pdf-a-2b-enable-fallback": "true",
+          "chromium-pdf-a-2b-max-concurrent-jobs": "4",
+          "chromium-pdf-a-2b-state-file": "",
           "chromium-proxy-server": "",
           "chromium-restart-after": "100",
           "chromium-shared-browser-context": "false",

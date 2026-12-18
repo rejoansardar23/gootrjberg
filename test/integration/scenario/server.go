@@ -37,7 +37,8 @@ func newRequest(r *http.Request, body []byte) *request {
 // server is the helper HTTP server a scenario points Gotenberg at. Handlers run
 // on their own goroutines, so every record lives behind mu.
 type server struct {
-	srv *echo.Echo
+	signedAck chan struct{}
+	srv       *echo.Echo
 
 	mu sync.Mutex
 	// webhook is the last webhook delivery, recorded once its output is stored
@@ -104,6 +105,30 @@ func newServer(ctx context.Context, workdir string) (*server, error) {
 	}
 
 	srv.POST("/webhook", webhookHandler)
+	s.signedAck = make(chan struct{})
+	srv.POST("/signed-webhook", func(c *echo.Context) error {
+		body, err := io.ReadAll(c.Request().Body)
+		if err != nil {
+			return fmt.Errorf("read signed webhook: %w", err)
+		}
+		s.recordWebhook(newRequest(c.Request(), body), nil)
+		if c.QueryParam("hold") == "true" {
+			select {
+			case <-s.signedAck:
+			case <-c.Request().Context().Done():
+				return c.Request().Context().Err()
+			}
+		}
+		return c.NoContent(http.StatusOK)
+	})
+	srv.POST("/v2-callback", func(c *echo.Context) error {
+		body, err := io.ReadAll(c.Request().Body)
+		if err != nil {
+			return fmt.Errorf("read v2 callback: %w", err)
+		}
+		s.recordWebhook(newRequest(c.Request(), body), nil)
+		return c.NoContent(http.StatusOK)
+	})
 	srv.PATCH("/webhook", webhookHandler)
 	srv.PUT("/webhook", webhookHandler)
 
