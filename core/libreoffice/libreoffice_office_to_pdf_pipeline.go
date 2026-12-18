@@ -336,7 +336,6 @@ func computeContentDigest(req *ConvertRequest, ordered bool) (string, error) {
 			}
 			return docs[i].SHA256 < docs[j].SHA256
 		})
-
 	}
 	payload, err := json.Marshal(canonicalRequestDigest{
 		Ordered:       ordered,
