@@ -231,9 +231,9 @@ func newTestHarness(t *testing.T, opts ...func(*ServiceConfig, *ResilientMergerC
 	}
 	srv := httptest.NewServer(e)
 	t.Cleanup(func() {
-		svc.StopGRPCServer(context.Background())
-		svc.Merger().Stop()
+		// Stop admission and drain every async writer before t.TempDir cleanup.
 		srv.Close()
+		svc.Shutdown(context.Background())
 	})
 
 	clientA, err := NewClient(srv.URL, testTokenAWrite, testTenantA)
@@ -1865,10 +1865,15 @@ func TestSES2ResilienceCircuitBreakerRetriesFallbackAndBackpressure(t *testing.T
 
 		mAsync := makeTestManifest(testTenantA, "tmpl-429-a", 1)
 		mAsync.Async = true
-		if _, err := h429.clientA.SubmitSignedMerge(ctx, mAsync, h429.keyIDA, h429.privA, ""); err != nil {
+		accepted, err := h429.clientA.SubmitSignedMerge(ctx, mAsync, h429.keyIDA, h429.privA, "")
+		if err != nil {
 			t.Fatalf("first async submit failed: %v", err)
 		}
-		<-h429.primary.enteredMerge
+		select {
+		case <-h429.primary.enteredMerge:
+		case <-time.After(5 * time.Second):
+			t.Fatal("first async merge never occupied the worker")
+		}
 
 		mSecond := makeTestManifest(testTenantA, "tmpl-429-b", 1)
 		_, err = h429.clientA.SubmitSignedMerge(ctx, mSecond, h429.keyIDA, h429.privA, "")
@@ -1877,6 +1882,17 @@ func TestSES2ResilienceCircuitBreakerRetriesFallbackAndBackpressure(t *testing.T
 		var apiErr429 *APIError
 		if !errors.As(err, &apiErr429) || apiErr429.StatusCode != http.StatusTooManyRequests || apiErr429.RetryAfter == "" || !errors.Is(err, ErrBackpressure) {
 			t.Fatalf("expected 429 OWN01_BACKPRESSURE_LIMIT with Retry-After, got %+v (err=%v)", apiErr429, err)
+		}
+
+		// The rejected submission must not cancel or corrupt the accepted job.
+		h429.service.workerWG.Wait()
+		job, err := h429.clientA.GetJob(ctx, accepted.Record.ID)
+		if err != nil || job.Status != JobStatusCompleted || job.PageCount != 1 || job.ArtifactSHA256 == "" {
+			t.Fatalf("accepted job failed after backpressure: %+v, err=%v", job, err)
+		}
+		data, digest, err := h429.clientA.DownloadArtifact(ctx, job.ID)
+		if err != nil || digest != job.ArtifactSHA256 || ValidatePDFBytes(data) != nil {
+			t.Fatalf("invalid accepted artifact after backpressure: digest=%s err=%v", digest, err)
 		}
 	})
 
