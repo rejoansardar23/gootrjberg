@@ -11,6 +11,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math"
 	"math/bits"
 	"os"
 	"path/filepath"
@@ -1065,6 +1066,47 @@ func (p *QueryPlanner) Execute(ctx context.Context, req *QueryRequest, backendNa
 	}, nil
 }
 
+// Rank by descending score, then by ascending ID to keep ties stable.
+func compareScored(a, b scoredDoc) int {
+	if a.score != b.score {
+		return cmp.Compare(b.score, a.score)
+	}
+	return cmp.Compare(a.id, b.id)
+}
+
+// Keep a bounded worst-first heap per source. No source can contribute more
+// than offset+limit rows to the requested prefix of the fused ordering.
+func retainBest(group []scoredDoc, row scoredDoc) []scoredDoc {
+	if len(group) < cap(group) {
+		group = append(group, row)
+		for i := len(group) - 1; i > 0; {
+			parent := (i - 1) / 2
+			if compareScored(group[parent], group[i]) >= 0 {
+				break
+			}
+			group[parent], group[i] = group[i], group[parent]
+			i = parent
+		}
+		return group
+	}
+	if len(group) == 0 || compareScored(row, group[0]) >= 0 {
+		return group
+	}
+	group[0] = row
+	for i := 0; 2*i+1 < len(group); {
+		j := 2*i + 1
+		if j+1 < len(group) && compareScored(group[j+1], group[j]) > 0 {
+			j++
+		}
+		if compareScored(group[i], group[j]) >= 0 {
+			break
+		}
+		group[i], group[j] = group[j], group[i]
+		i = j
+	}
+	return group
+}
+
 // rankPage keeps compact 16-byte references while scoring. The index owns
 // exactly one source per document ID. Equal source ranks therefore share an
 // RRF score, with the document ID as a deterministic tie breaker. Materialize
@@ -1073,12 +1115,44 @@ func (p *QueryPlanner) rankPage(ctx context.Context, req *QueryRequest, plan *Qu
 	p.index.mu.RLock()
 	defer p.index.mu.RUnlock()
 	count := min(plan.CandidateCount, uint64(len(p.index.docs)))
-	// Reserve at most half the ceiling for sort storage and leave headroom
-	// for the bitmap, bounded result page, serialization and spill buffers.
-	if count > MaxQueryMemoryBytes/32 {
+	if count == 0 || len(plan.SelectedSources) == 0 {
+		return []FusedHit{}, 0, nil
+	}
+	if offset < 0 || req.Limit <= 0 || tracker.ceilingBytes <= 0 {
 		return nil, 0, ErrMemoryLimitExceeded
 	}
-	rows := make([]scoredDoc, 0, count)
+	// Bound arithmetic before converting an untrusted cursor into a capacity.
+	budget := tracker.ceilingBytes / 2
+	slots := int(budget / 16)
+	sources := len(plan.SelectedSources)
+	var groups [][]scoredDoc
+	if count > math.MaxInt {
+		return nil, 0, ErrMemoryLimitExceeded
+	}
+	totalCandidates := int(count)
+	capacity := totalCandidates
+	if capacity > slots {
+		if sources > slots/2 || offset > slots/sources-req.Limit-2 {
+			return nil, 0, ErrMemoryLimitExceeded
+		}
+		capacity = (offset + req.Limit) * sources
+	}
+	reserved := int64(capacity) * 16
+	if capacity < totalCandidates {
+		reserved += int64(sources) * 32
+	}
+	if spill, err := tracker.Track(reserved); err != nil || spill {
+		return nil, 0, ErrMemoryLimitExceeded
+	}
+	rows := make([]scoredDoc, 0, capacity)
+	if capacity < totalCandidates {
+		groups = make([][]scoredDoc, sources)
+		for i := range groups {
+			start := i * (offset + req.Limit)
+			groups[i] = rows[start : start : start+offset+req.Limit]
+		}
+	}
+	matched := 0
 	tokens := tokenizeQuery(req.QueryText)
 	candidates.ForEach(func(id uint32) bool {
 		if ctx.Err() != nil {
@@ -1090,21 +1164,28 @@ func (p *QueryPlanner) rankPage(ctx context.Context, req *QueryRequest, plan *Qu
 		}
 		src, ok := slices.BinarySearch(plan.SelectedSources, doc.SourcePool)
 		if ok && src >= 0 && src <= MaxQueryMemoryBytes {
-			rows = append(rows, scoredDoc{id: id, score: doc.Score + lexicalBoost(doc, tokens), group: uint32(src)})
+			matched++
+			row := scoredDoc{id: id, score: doc.Score + lexicalBoost(doc, tokens), group: uint32(src)}
+			if groups == nil {
+				rows = append(rows, row)
+			} else {
+				groups[src] = retainBest(groups[src], row)
+			}
 		}
 		return true
 	})
 	if err := ctx.Err(); err != nil {
 		return nil, 0, fmt.Errorf("query scan canceled: %w", err)
 	}
+	// Compact in source order. The write cursor never overtakes a source.
+	for _, group := range groups {
+		rows = append(rows, group...)
+	}
 	slices.SortFunc(rows, func(a, b scoredDoc) int {
 		if a.group != b.group {
 			return cmp.Compare(a.group, b.group)
 		}
-		if a.score != b.score {
-			return cmp.Compare(b.score, a.score)
-		}
-		return cmp.Compare(a.id, b.id)
+		return compareScored(a, b)
 	})
 	var previous, rank uint32
 	for i, row := range rows {
@@ -1122,7 +1203,7 @@ func (p *QueryPlanner) rankPage(ctx context.Context, req *QueryRequest, plan *Qu
 		return cmp.Compare(a.id, b.id)
 	})
 	if offset >= len(rows) {
-		return []FusedHit{}, len(rows), nil
+		return []FusedHit{}, matched, nil
 	}
 	pageRows := rows[offset:min(len(rows), offset+req.Limit)]
 	var paths []string
@@ -1150,6 +1231,9 @@ func (p *QueryPlanner) rankPage(ctx context.Context, req *QueryRequest, plan *Qu
 				return nil, 0, err
 			}
 			paths = append(paths, path)
+			if overflow, trackErr := tracker.Track(reserved); trackErr != nil || overflow {
+				return nil, 0, ErrMemoryLimitExceeded
+			}
 			batch = nil
 		}
 	}
@@ -1161,7 +1245,7 @@ func (p *QueryPlanner) rankPage(ctx context.Context, req *QueryRequest, plan *Qu
 		}
 		hits = append(hits, chunk...)
 	}
-	return mergeRRFHits(append(hits, batch...)), len(rows), nil
+	return mergeRRFHits(append(hits, batch...)), matched, nil
 }
 
 func intersectNestedBitmap(
