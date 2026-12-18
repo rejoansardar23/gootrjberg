@@ -914,6 +914,13 @@ func (h *WSHub) HasCapacity() bool {
 // Register attaches conn to the tenant-scoped pipeline subscription group and
 // starts its non-blocking binary frame writer goroutine.
 func (h *WSHub) Register(tenantID, pipelineID string, conn net.Conn) (*wsConn, error) {
+	return h.register(tenantID, pipelineID, conn, nil)
+}
+
+// Register the subscriber and enqueue its initial snapshot under the same
+// lock. Publishers persist before taking this lock, so a transition during
+// the HTTP upgrade is represented in the snapshot or queued behind it.
+func (h *WSHub) register(tenantID, pipelineID string, conn net.Conn, initial func() ([]byte, error)) (*wsConn, error) {
 	if h == nil {
 		return nil, fmt.Errorf("websocket hub is nil: %w", ErrBackpressureSaturated)
 	}
@@ -932,6 +939,14 @@ func (h *WSHub) Register(tenantID, pipelineID string, conn net.Conn) (*wsConn, e
 		doneCh:     make(chan struct{}),
 	}
 
+	if initial != nil {
+		data, err := initial()
+		if err != nil {
+			h.mu.Unlock()
+			return nil, fmt.Errorf("prepare initial snapshot: %w", err)
+		}
+		c.sendCh <- data
+	}
 	key := wsSubKey(tenantID, pipelineID)
 	group := h.subscribers[key]
 	if group == nil {
@@ -1690,7 +1705,7 @@ func (s *Service) HandleWebSocket(c *echo.Context) error {
 		})
 	}
 
-	rec, err := s.store.GetForTenant(authCtx.TenantID, id)
+	_, err = s.store.GetForTenant(authCtx.TenantID, id)
 	if err != nil {
 		return s.writeLookupError(c, err, corrID)
 	}
@@ -1757,7 +1772,21 @@ func (s *Service) HandleWebSocket(c *echo.Context) error {
 		return nil
 	}
 
-	ws, err := s.hub.Register(authCtx.TenantID, id, conn)
+	ws, err := s.hub.register(authCtx.TenantID, id, conn, func() ([]byte, error) {
+		rec, getErr := s.store.GetForTenant(authCtx.TenantID, id)
+		if getErr != nil {
+			return nil, getErr
+		}
+		initialMsg := WSMessage{
+			Kind:         "sync",
+			PipelineID:   rec.ID,
+			TenantID:     rec.TenantID,
+			SinceLamport: sinceLamport,
+			Snapshot:     rec.Snapshot,
+			Deltas:       DeltasSince(rec, sinceLamport),
+		}
+		return json.Marshal(initialMsg)
+	})
 	if err != nil {
 		_ = writeWSFrame(conn, WSOpcodeClose, nil, false)
 		_ = conn.Close()
@@ -1772,18 +1801,6 @@ func (s *Service) HandleWebSocket(c *echo.Context) error {
 			s.wsSessionsGauge.Add(context.Background(), -1)
 		}
 	}()
-
-	initialMsg := WSMessage{
-		Kind:         "sync",
-		PipelineID:   rec.ID,
-		TenantID:     rec.TenantID,
-		SinceLamport: sinceLamport,
-		Snapshot:     rec.Snapshot,
-		Deltas:       DeltasSince(rec, sinceLamport),
-	}
-	if encoded, err := json.Marshal(initialMsg); err == nil {
-		ws.enqueue(encoded)
-	}
 
 	for {
 		opcode, payload, err := ReadWSFrame(rw.Reader, MaxWSFrameBytes, true)

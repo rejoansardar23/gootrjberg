@@ -62,6 +62,7 @@ type snapshotCanonical struct {
 }
 
 type auditCanonical struct {
+	TransitionSHA256     string         `json:"transition_sha256,omitempty"`
 	ID                   string         `json:"id"`
 	TenantID             string         `json:"tenant_id"`
 	IdempotencyKey       string         `json:"idempotency_key"`
@@ -204,6 +205,9 @@ func CompactSnapshot(rec *StateRecord, keepRecent int) (*CompactedSnapshot, erro
 	if rec == nil {
 		return nil, fmt.Errorf("state record is nil: %w", ErrInvalidSchema)
 	}
+	if err := VerifyAuditChain(rec); err != nil {
+		return nil, fmt.Errorf("verify history before compaction: %w", err)
+	}
 	if keepRecent < 0 {
 		keepRecent = 0
 	}
@@ -314,6 +318,7 @@ func ComputeAuditChecksum(rec *StateRecord) string {
 		return ""
 	}
 	payload := auditCanonical{
+		TransitionSHA256:     rec.TransitionSHA256,
 		ID:                   rec.ID,
 		TenantID:             rec.TenantID,
 		IdempotencyKey:       rec.IdempotencyKey,
@@ -383,21 +388,28 @@ func TransitionState(rec *StateRecord, to PipelineStatus, nodeID, detail string,
 		rec.CreatedAt = ts
 	}
 	rec.UpdatedAt = ts
-	rec.AuditChecksum = ComputeAuditChecksum(rec)
-
 	delta := StateDelta{
-		Sequence:    seq,
-		Lamport:     rec.Lamport,
-		NodeID:      nodeID,
-		VectorClock: CloneVectorClock(rec.VectorClock),
-		From:        from,
-		To:          to,
-		Detail:      detail,
-		Timestamp:   ts,
-		Checksum:    rec.AuditChecksum,
-		Attributes:  cloneStringMap(attrs),
+		AuditVersion:     2,
+		PreviousChecksum: rec.PrevChecksum,
+		SigningKeyID:     rec.KeyID,
+		Degraded:         rec.DegradedFallbackUsed,
+		Sequence:         seq,
+		Lamport:          rec.Lamport,
+		NodeID:           nodeID,
+		VectorClock:      CloneVectorClock(rec.VectorClock),
+		From:             from,
+		To:               to,
+		Detail:           detail,
+		Timestamp:        ts,
+		Attributes:       cloneStringMap(attrs),
 	}
 
+	rec.TransitionSHA256 = transitionDigest(delta)
+	if rec.TransitionSHA256 == "" {
+		return StateDelta{}, fmt.Errorf("cannot encode transition: %w", ErrInvalidSchema)
+	}
+	rec.AuditChecksum = ComputeAuditChecksum(rec)
+	delta.Checksum = rec.AuditChecksum
 	rec.Deltas = append(rec.Deltas, cloneDelta(&delta))
 
 	base := rec.Snapshot
@@ -421,6 +433,60 @@ func TransitionState(rec *StateRecord, to PipelineStatus, nodeID, detail string,
 	return delta, nil
 }
 
+// Hash the event itself in addition to the resulting state. The checksum
+// field is populated after hashing and must never include itself.
+func transitionDigest(d StateDelta) string {
+	d.Checksum = ""
+	data, err := json.Marshal(d)
+	if err != nil {
+		return ""
+	}
+	h := sha256.Sum256(data)
+	return hex.EncodeToString(h[:])
+}
+
+// Reconstruct each retained transition, including the first after compaction.
+// Legacy histories lack a stored predecessor and require an intact prefix.
+func verifyTransition(rec *StateRecord, i int) bool {
+	d := rec.Deltas[i]
+	expectedStep := rec.StepCount - len(rec.Deltas) + i + 1
+	if expectedStep < 1 || d.Sequence != uint64(expectedStep) {
+		return false
+	}
+	step := *rec
+	step.StepCount = expectedStep
+	step.Status, step.Lamport, step.VectorClock = d.To, d.Lamport, d.VectorClock
+	step.PrevChecksum = d.PreviousChecksum
+	switch d.AuditVersion {
+	case 2:
+		step.KeyID, step.DegradedFallbackUsed = d.SigningKeyID, d.Degraded
+		step.TransitionSHA256 = transitionDigest(d)
+		if step.TransitionSHA256 == "" || (d.Sequence == 1) != (step.PrevChecksum == "") {
+			return false
+		}
+	case 0:
+		if rec.Deltas[0].Sequence != 1 {
+			return false
+		}
+		step.TransitionSHA256 = ""
+		step.DegradedFallbackUsed = false
+		for j := 0; j <= i; j++ {
+			if rec.Deltas[j].To == StatusDegradedFallback {
+				step.DegradedFallbackUsed = true
+			}
+		}
+		if i > 0 {
+			step.PrevChecksum = rec.Deltas[i-1].Checksum
+		}
+	default:
+		return false
+	}
+	if i > 0 && step.PrevChecksum != rec.Deltas[i-1].Checksum {
+		return false
+	}
+	return subtle.ConstantTimeCompare([]byte(ComputeAuditChecksum(&step)), []byte(d.Checksum)) == 1
+}
+
 // VerifyAuditChain verifies the audit checksum, delta chain continuity, and
 // compacted snapshot digest of rec.
 func VerifyAuditChain(rec *StateRecord) error {
@@ -437,8 +503,8 @@ func VerifyAuditChain(rec *StateRecord) error {
 
 	for i := range rec.Deltas {
 		d := &rec.Deltas[i]
-		if d.Checksum == "" {
-			return fmt.Errorf("delta at index %d missing checksum: %w", i, ErrAuditChecksumMismatch)
+		if d.Checksum == "" || !verifyTransition(rec, i) {
+			return fmt.Errorf("delta at index %d invalid checksum: %w", i, ErrAuditChecksumMismatch)
 		}
 		if !CanTransition(d.From, d.To) {
 			return fmt.Errorf("delta at index %d has invalid transition %q -> %q: %w", i, d.From, d.To, ErrAuditChecksumMismatch)
@@ -742,18 +808,11 @@ func compareLWW(a, b lwwVersion) int {
 }
 
 func cloneDelta(d *StateDelta) StateDelta {
-	return StateDelta{
-		Sequence:    d.Sequence,
-		Lamport:     d.Lamport,
-		NodeID:      d.NodeID,
-		VectorClock: CloneVectorClock(d.VectorClock),
-		From:        d.From,
-		To:          d.To,
-		Detail:      d.Detail,
-		Timestamp:   d.Timestamp.UTC(),
-		Checksum:    d.Checksum,
-		Attributes:  cloneStringMap(d.Attributes),
-	}
+	cp := *d
+	cp.VectorClock = CloneVectorClock(d.VectorClock)
+	cp.Attributes = cloneStringMap(d.Attributes)
+	cp.Timestamp = d.Timestamp.UTC()
+	return cp
 }
 
 func cloneSnapshot(src *CompactedSnapshot) *CompactedSnapshot {

@@ -44,16 +44,20 @@ type VectorClock map[string]uint64
 // StateDelta records a single causal state transition and attribute update for
 // a signed webhook pipeline.
 type StateDelta struct {
-	Sequence    uint64            `json:"sequence"`
-	Lamport     uint64            `json:"lamport"`
-	NodeID      string            `json:"node_id"`
-	VectorClock VectorClock       `json:"vector_clock"`
-	From        PipelineStatus    `json:"from"`
-	To          PipelineStatus    `json:"to"`
-	Detail      string            `json:"detail"`
-	Timestamp   time.Time         `json:"timestamp"`
-	Checksum    string            `json:"checksum"`
-	Attributes  map[string]string `json:"attributes,omitempty"`
+	PreviousChecksum string            `json:"previous_checksum,omitempty"`
+	SigningKeyID     string            `json:"signing_key_id,omitempty"`
+	Degraded         bool              `json:"degraded,omitempty"`
+	AuditVersion     int               `json:"audit_version,omitempty"`
+	Sequence         uint64            `json:"sequence"`
+	Lamport          uint64            `json:"lamport"`
+	NodeID           string            `json:"node_id"`
+	VectorClock      VectorClock       `json:"vector_clock"`
+	From             PipelineStatus    `json:"from"`
+	To               PipelineStatus    `json:"to"`
+	Detail           string            `json:"detail"`
+	Timestamp        time.Time         `json:"timestamp"`
+	Checksum         string            `json:"checksum"`
+	Attributes       map[string]string `json:"attributes,omitempty"`
 }
 
 // CompactedSnapshot holds the deterministic compacted state derived from
@@ -91,6 +95,7 @@ type OfflineReceipt struct {
 // StateRecord persists the authoritative state of a signed webhook pipeline in
 // the gootrjberg_core_f03_state_f03 entity table.
 type StateRecord struct {
+	TransitionSHA256     string             `json:"transition_sha256,omitempty"`
 	ID                   string             `json:"id"`
 	TenantID             string             `json:"tenant_id"`
 	IdempotencyKey       string             `json:"idempotency_key"`
