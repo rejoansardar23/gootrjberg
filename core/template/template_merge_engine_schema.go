@@ -320,13 +320,14 @@ type MergeManifest struct {
 
 // AuditCheckpoint records a single tamper-evident state transition in a [StateRecord].
 type AuditCheckpoint struct {
-	Seq          int       `json:"seq"`
-	From         JobStatus `json:"from"`
-	To           JobStatus `json:"to"`
-	Timestamp    time.Time `json:"timestamp"`
-	Detail       string    `json:"detail,omitempty"`
-	PrevChecksum string    `json:"prev_checksum"`
-	Checksum     string    `json:"checksum"`
+	DecisionSHA256 string    `json:"decision_sha256,omitempty"`
+	Seq            int       `json:"seq"`
+	From           JobStatus `json:"from"`
+	To             JobStatus `json:"to"`
+	Timestamp      time.Time `json:"timestamp"`
+	Detail         string    `json:"detail,omitempty"`
+	PrevChecksum   string    `json:"prev_checksum"`
+	Checksum       string    `json:"checksum"`
 }
 
 // StateRecord is the persisted state entity for gootrjberg_core_f05_state_f05.

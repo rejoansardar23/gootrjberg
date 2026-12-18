@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"os"
@@ -410,7 +411,12 @@ func (s *StateStore) loadFromDisk() error {
 			return fmt.Errorf("verify audit chain for record %q: %w", rec.ID, err)
 		}
 		if !IsTerminalStatus(rec.Status) {
-			if err := TransitionState(rec, JobStatusFailed, "recovered orphaned non-terminal job after restart", now); err != nil {
+			// A restart can observe a clock behind the last persisted event.
+			recoveredAt := now
+			if count := len(rec.Checkpoints); count > 0 && rec.Checkpoints[count-1].Timestamp.After(recoveredAt) {
+				recoveredAt = rec.Checkpoints[count-1].Timestamp
+			}
+			if err := TransitionState(rec, JobStatusFailed, "recovered orphaned non-terminal job after restart", recoveredAt); err != nil {
 				return fmt.Errorf("recover orphaned record %q: %w", rec.ID, err)
 			}
 			rec.Error = &ErrorEnvelope{
@@ -534,16 +540,41 @@ func (s *StateStore) Create(rec *StateRecord) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	return s.insertLocked(rec)
+}
+
+// Each disk write serializes the whole bounded snapshot. Preserve the old
+// indexes, order and artifact accounting until its atomic rename succeeds.
+// Values are immutable snapshots and are replaced, never edited in place.
+func (s *StateStore) insertLocked(rec *StateRecord) error {
+	if _, ok := s.records[rec.ID]; ok {
+		return fmt.Errorf("duplicate record ID: %w", ErrIdempotencyConflict)
+	}
+	var rollback func()
+	if s.stateFile != "" {
+		records, keys, order, artifacts, total := maps.Clone(s.records), maps.Clone(s.idempotency), slices.Clone(s.order), maps.Clone(s.artifacts), s.totalArtifactBytes
+		rollback = func() {
+			s.records, s.idempotency, s.order, s.artifacts, s.totalArtifactBytes = records, keys, order, artifacts, total
+		}
+	}
 	if len(s.records) >= s.maxRecords {
 		s.evictOldestTerminalLocked()
+		if len(s.records) >= s.maxRecords {
+			return fmt.Errorf("no terminal job to evict: %w", ErrBackpressure)
+		}
 	}
-	cloned := cloneStateRecord(rec)
-	s.records[cloned.ID] = cloned
-	s.order = append(s.order, cloned.ID)
-	if cloned.IdempotencyKey != "" {
-		s.idempotency[idempotencyIndexKey(cloned.TenantID, cloned.IdempotencyKey)] = cloned.ID
+	s.records[rec.ID] = cloneStateRecord(rec)
+	s.order = append(s.order, rec.ID)
+	if rec.IdempotencyKey != "" {
+		s.idempotency[idempotencyIndexKey(rec.TenantID, rec.IdempotencyKey)] = rec.ID
 	}
-	return s.persistLocked()
+	if err := s.persistLocked(); err != nil {
+		if rollback != nil {
+			rollback()
+		}
+		return err
+	}
+	return nil
 }
 
 // ReserveIdempotent atomically checks the tenant-scoped idempotency index, validates
@@ -571,19 +602,10 @@ func (s *StateStore) ReserveIdempotent(rec *StateRecord) (*StateRecord, bool, er
 		}
 	}
 
-	if len(s.records) >= s.maxRecords {
-		s.evictOldestTerminalLocked()
-	}
-	cloned := cloneStateRecord(rec)
-	s.records[cloned.ID] = cloned
-	s.order = append(s.order, cloned.ID)
-	if cloned.IdempotencyKey != "" {
-		s.idempotency[idempotencyIndexKey(cloned.TenantID, cloned.IdempotencyKey)] = cloned.ID
-	}
-	if err := s.persistLocked(); err != nil {
+	if err := s.insertLocked(rec); err != nil {
 		return nil, false, err
 	}
-	return cloneStateRecord(cloned), false, nil
+	return cloneStateRecord(rec), false, nil
 }
 
 // Update replaces an existing [StateRecord] after verifying its audit chain.
@@ -600,8 +622,13 @@ func (s *StateStore) Update(rec *StateRecord) error {
 	if _, exists := s.records[rec.ID]; !exists {
 		return fmt.Errorf("state record %q: %w", rec.ID, ErrNotFound)
 	}
+	old := s.records[rec.ID]
 	s.records[rec.ID] = cloneStateRecord(rec)
-	return s.persistLocked()
+	if err := s.persistLocked(); err != nil {
+		s.records[rec.ID] = old
+		return err
+	}
+	return nil
 }
 
 // Get retrieves a cloned [StateRecord] by ID.
@@ -636,6 +663,19 @@ func (s *StateStore) LookupIdempotency(tenantID, idempotencyKey string) (*StateR
 // SaveArtifact stores the merged PDF bytes for record id within the bounded
 // artifact byte budget and persists state.
 func (s *StateStore) SaveArtifact(id string, pdfBytes []byte) error {
+	return s.saveResult(id, pdfBytes, nil)
+}
+
+// Publish a completed record and its PDF in a single durable transaction.
+func (s *StateStore) saveResult(id string, pdfBytes []byte, completed *StateRecord) (err error) {
+	if completed != nil {
+		if err := VerifyAuditChain(completed); err != nil {
+			return err
+		}
+		if completed.ID != id || !IsTerminalStatus(completed.Status) || completed.ArtifactSHA256 != fmt.Sprintf("%x", sha256.Sum256(pdfBytes)) {
+			return ErrAuditTampered
+		}
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if _, ok := s.records[id]; !ok {
@@ -644,6 +684,15 @@ func (s *StateStore) SaveArtifact(id string, pdfBytes []byte) error {
 	incomingSize := int64(len(pdfBytes))
 	if incomingSize > s.maxArtifactBytes {
 		return fmt.Errorf("artifact size %d exceeds artifact budget %d: %w", incomingSize, s.maxArtifactBytes, ErrValidation)
+	}
+	before, total, prev := maps.Clone(s.artifacts), s.totalArtifactBytes, s.records[id]
+	defer func() {
+		if err != nil {
+			s.artifacts, s.totalArtifactBytes, s.records[id] = before, total, prev
+		}
+	}()
+	if completed != nil {
+		s.records[id] = cloneStateRecord(completed)
 	}
 	if existing, ok := s.artifacts[id]; ok {
 		s.totalArtifactBytes -= int64(len(existing))
@@ -1431,7 +1480,9 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 	if err := TransitionState(rec, JobStatusVerifying, "starting governance verification", time.Now().UTC()); err != nil {
 		return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeValidation, err.Error(), false, corrID)
 	}
-	_ = s.store.Update(rec)
+	if err := s.store.Update(rec); err != nil {
+		return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeProviderUnavailable, "failed to persist governance check", true, corrID)
+	}
 	s.events.Publish(rec.ID, rec, "starting governance verification")
 
 	var totalBytes int64
@@ -1475,10 +1526,17 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 			Retryable:     false,
 			CorrelationID: corrID,
 		}
-		_ = TransitionState(rec, JobStatusDenied, verifyResp.Reason, time.Now().UTC())
-		_ = s.store.Update(rec)
+		if err := TransitionState(rec, JobStatusDenied, verifyResp.Reason, time.Now().UTC()); err != nil {
+			return writeMappedDomainError(c, err, corrID)
+		}
+		if err := s.store.Update(rec); err != nil {
+			return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeProviderUnavailable, "failed to persist denial", true, corrID)
+		}
 		s.events.Publish(rec.ID, rec, verifyResp.Reason)
 		return writeErrorEnvelope(c, http.StatusForbidden, errCode, verifyResp.Reason, false, corrID)
+	}
+	if err := TransitionState(rec, JobStatusMerging, "governance approved", time.Now().UTC()); err != nil {
+		return writeMappedDomainError(c, err, corrID)
 	}
 	if err := s.store.Update(rec); err != nil {
 		return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeValidation, "failed to persist verification result", false, corrID)
@@ -1519,6 +1577,9 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 	if err != nil {
 		return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeValidation, "failed to reload merge record", false, corrID)
 	}
+	if !IsTerminalStatus(finalRec.Status) {
+		return writeErrorEnvelope(c, http.StatusServiceUnavailable, ErrCodeProviderUnavailable, "merge result not committed", true, corrID)
+	}
 	if finalRec.Status == JobStatusFailed {
 		if finalRec.Error != nil && finalRec.Error.Code == ErrCodeProviderUnavailable {
 			c.Response().Header().Set("Retry-After", "5")
@@ -1547,10 +1608,9 @@ func (s *Service) executeMerge(
 	if err != nil {
 		return
 	}
-	if err := TransitionState(rec, JobStatusMerging, "executing PDF merge", time.Now().UTC()); err != nil {
+	if rec.Status != JobStatusMerging {
 		return
 	}
-	_ = s.store.Update(rec)
 	s.events.Publish(rec.ID, rec, "executing PDF merge")
 
 	result, err := s.merger.Merge(ctx, pdfs, manifest.Variables, manifest.Metadata, manifest.ForceFallback)
@@ -1586,12 +1646,11 @@ func (s *Service) executeMerge(
 		s.failRecord(rec, ErrCodeValidation, err.Error(), false, corrID)
 		return
 	}
-	if err := s.store.Update(rec); err != nil {
-		s.logger.ErrorContext(ctx, "failed to persist completed merge record", slog.String("id", rec.ID), slog.Any("error", err))
-		return
-	}
-	if err := s.store.SaveArtifact(rec.ID, result.PDF); err != nil {
-		s.logger.ErrorContext(ctx, "failed to persist merged PDF artifact", slog.String("id", rec.ID), slog.Any("error", err))
+	if err := s.store.saveResult(rec.ID, result.PDF, rec); err != nil {
+		s.logger.ErrorContext(ctx, "failed to persist merge result", slog.String("id", rec.ID), slog.Any("error", err))
+		if pending, getErr := s.store.Get(rec.ID); getErr == nil {
+			s.failRecord(pending, ErrCodeProviderUnavailable, "failed to save merge result", true, corrID)
+		}
 		return
 	}
 	s.events.Publish(rec.ID, rec, detail)
@@ -1606,9 +1665,15 @@ func (s *Service) failRecord(rec *StateRecord, code, msg string, retryable bool,
 		CorrelationID: corrID,
 	}
 	if !IsTerminalStatus(rec.Status) {
-		_ = TransitionState(rec, JobStatusFailed, msg, time.Now().UTC())
+		if err := TransitionState(rec, JobStatusFailed, msg, time.Now().UTC()); err != nil {
+			s.logger.Error("failed to transition job", slog.Any("error", err))
+			return
+		}
 	}
-	_ = s.store.Update(rec)
+	if err := s.store.Update(rec); err != nil {
+		s.logger.Error("failed to save job error", slog.Any("error", err))
+		return
+	}
 	s.events.Publish(rec.ID, rec, msg)
 }
 
