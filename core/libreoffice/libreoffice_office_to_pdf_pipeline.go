@@ -22,6 +22,8 @@ import (
 
 	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
 	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
+
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/summaryfont"
 )
 
 // BackpressureStats captures a point-in-time snapshot of worker capacity and
@@ -780,19 +782,6 @@ func GenerateDeterministicFallbackPDF(ctx context.Context, req *ConvertRequest, 
 	return nil, fmt.Errorf("cannot remediate fallback PDF/A-2b for job %q", jobID)
 }
 
-// The summary uses only Helvetica. Prefer the metric-compatible family
-// installed in our images before scanning every system font on a cold start.
-// Keep the system provider for hosts with other font layouts.
-var (
-	summaryFonts = func() litho.RemediateOption {
-		if _, err := os.Stat("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"); err == nil {
-			return litho.WithFontFiles(os.DirFS("/usr/share/fonts/truetype/liberation2"))
-		}
-		return litho.WithFontFiles(os.DirFS("/usr/share/fonts/truetype/liberation"))
-	}()
-	fallbackFonts = litho.WithSystemFonts()
-)
-
 func tryRemediatePDFA2b(ctx context.Context, baseline, docID []byte) ([]byte, bool) {
 	r, err := litho.Open(ctx, bytes.NewReader(baseline), int64(len(baseline)))
 	if err != nil {
@@ -807,7 +796,8 @@ func tryRemediatePDFA2b(ctx context.Context, baseline, docID []byte) ([]byte, bo
 		_ = w.Close()
 	}()
 
-	if _, err := w.RemediatePDFA(ctx, models.PDFA2b, summaryFonts, fallbackFonts, litho.WithDocumentID(docID)); err != nil {
+	report, err := w.RemediatePDFA(ctx, models.PDFA2b, summaryfont.Option(), litho.WithDocumentID(docID))
+	if err != nil || len(report.Residual) != 0 {
 		return nil, false
 	}
 
@@ -883,7 +873,7 @@ func buildBaselinePDFA2b(jobID, profile string, filenames []string, docID []byte
 	buf.WriteString("3 0 obj\n<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>\nendobj\n")
 
 	offsets[4] = buf.Len()
-	buf.WriteString("4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>\nendobj\n")
+	buf.WriteString("4 0 obj\n<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /Encoding /WinAnsiEncoding >>\nendobj\n")
 
 	offsets[5] = buf.Len()
 	fmt.Fprintf(&buf, "5 0 obj\n<< /Length %d >>\nstream\n", len(contentBytes))

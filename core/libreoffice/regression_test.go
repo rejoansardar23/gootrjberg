@@ -11,6 +11,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
 	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
 
 	libreofficeapi "github.com/rejoansardar23/gootrjberg/v9/pkg/modules/libreoffice/api"
@@ -85,5 +86,26 @@ func TestMergeOrderOnCacheHit(t *testing.T) {
 		if got := submit(mode.name+"-warm", []DocumentInput{b, a}, mode.merge, true); got != want {
 			t.Fatalf("warm reverse first page %q, want %q", got, want)
 		}
+	}
+}
+
+func TestFallbackPDFContentAndConformance(t *testing.T) {
+	req := &ConvertRequest{Documents: []DocumentInput{makeValidDoc("receipt.docx", "receipt")}}
+	data, err := GenerateDeterministicFallbackPDF(t.Context(), req, "job-42")
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := litho.Open(t.Context(), bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = r.Close() }()
+	violations, err := r.ValidatePDFAReport(t.Context(), models.PDFA2b)
+	if err != nil || len(violations) != 0 {
+		t.Fatalf("fallback PDF/A-2b validation: %v, %v", violations, err)
+	}
+	page, err := r.ExtractText(t.Context(), 1)
+	if err != nil || !strings.Contains(page, "job-42") || !strings.Contains(page, "receipt.docx") {
+		t.Fatalf("summary missing identifiers: %q %v", page, err)
 	}
 }
