@@ -861,7 +861,7 @@ func (a *ResilientAdapter) Analyze(
 		enrichment, callErr := a.r38.Enrich(ctx, logger, base, opts)
 		if callErr == nil {
 			a.breaker.RecordSuccess()
-			merged, mergeErr := MergeR38Enrichment(base, enrichment)
+			merged, mergeErr := mergeR38Enrichment(base, enrichment, pdfBytes)
 			if mergeErr != nil {
 				if a.enableFallback {
 					logger.WarnContext(ctx, "r38 enrichment merge failed, falling back to heuristic report", slog.Any("error", mergeErr))

@@ -153,6 +153,12 @@ func AnalyzeDeterministicHeuristic(
 // MergeR38Enrichment safely merges optional R38 AI router findings and
 // confidence adjustments into a baseline report using hybrid calibration.
 func MergeR38Enrichment(base *AccessibilityReport, enrichment *R38Enrichment) (*AccessibilityReport, error) {
+	return mergeR38Enrichment(base, enrichment, nil)
+}
+
+// Only the live analysis path has the source bytes. A standalone report
+// cannot authenticate new offsets supplied by a provider.
+func mergeR38Enrichment(base *AccessibilityReport, enrichment *R38Enrichment, doc []byte) (*AccessibilityReport, error) {
 	if base == nil {
 		return nil, fmt.Errorf("base report is nil: %w", ErrInvalidSchema)
 	}
@@ -168,13 +174,14 @@ func MergeR38Enrichment(base *AccessibilityReport, enrichment *R38Enrichment) (*
 		return &merged, nil
 	}
 
+	groundedCount := base.Calibration.GroundedSpanCount
 	existing := make(map[string]int, len(merged.Findings))
 	for i := range merged.Findings {
 		existing[merged.Findings[i].RuleID] = i
 		if adj, ok := enrichment.ConfidenceAdjustments[merged.Findings[i].RuleID]; ok {
 			if !math.IsNaN(adj) && !math.IsInf(adj, 0) {
 				raw := clampFloat(merged.Findings[i].Confidence+adj, 0, 1)
-				grounded := isSpanGrounded(merged.Findings[i].SourceSpan)
+				grounded := verifiedSpan(doc, merged.Findings[i].SourceSpan, base.PageCount)
 				merged.Findings[i].Confidence = CalibrateConfidence(raw, grounded)
 			}
 		}
@@ -189,19 +196,20 @@ func MergeR38Enrichment(base *AccessibilityReport, enrichment *R38Enrichment) (*
 			continue
 		}
 
+		// Validate the original reference before normalization can clamp
+		// an impossible page, replace an object ID, or change a byte range.
+		grounded := verifiedSpan(doc, extra.SourceSpan, base.PageCount)
+		if !grounded && (doc != nil || extra.SourceSpan.ByteLength > 0) {
+			continue
+		}
 		f := normalizeEnrichmentFinding(extra, ruleID, merged.PageCount)
-		grounded := isSpanGrounded(f.SourceSpan)
+		if grounded {
+			groundedCount++
+		}
 		f.Confidence = CalibrateConfidence(f.Confidence, grounded)
 
 		existing[ruleID] = len(merged.Findings)
 		merged.Findings = append(merged.Findings, f)
-	}
-
-	groundedCount := 0
-	for _, f := range merged.Findings {
-		if isSpanGrounded(f.SourceSpan) {
-			groundedCount++
-		}
 	}
 
 	boost := enrichment.CalibratedBoost
@@ -1267,8 +1275,26 @@ func normalizeEnrichmentFinding(f AccessibilityFinding, ruleID string, pageCount
 	return f
 }
 
-func isSpanGrounded(span SourceSpan) bool {
-	return span.Page >= 1 && span.ByteLength > 0 && span.ObjectRef != "" && span.Excerpt != ""
+func verifiedSpan(doc []byte, span SourceSpan, pages int) bool {
+	off, n := span.ByteOffset, span.ByteLength
+	if off < 0 || n < 1 || off > len(doc) || n > len(doc)-off || span.Page < 1 || span.Page > pages || span.Excerpt == "" || span.ObjectRef == "" {
+		return false
+	}
+	if (span.CharStart != 0 || span.CharEnd != 0) && (span.CharStart != off || span.CharEnd != off+n) {
+		return false
+	}
+	obj := findEnclosingObjectRef(doc, off)
+	if obj == "" || (span.ObjectRef != obj && span.ObjectRef != strings.TrimSuffix(obj, " obj")+" R") {
+		return false
+	}
+	window := doc[max(0, off-spanBackscanWindow):off]
+	if bytes.LastIndex(window, []byte("endobj")) > bytes.LastIndex(window, []byte(" obj")) {
+		return false
+	}
+	if n > spanMaxExcerptLen || bytes.Contains(doc[off:off+n], []byte("endobj")) {
+		return false
+	}
+	return span.Excerpt == string(doc[off:off+n]) || span.Excerpt == extractExcerpt(doc, off, n)
 }
 
 func buildSourceSpan(
