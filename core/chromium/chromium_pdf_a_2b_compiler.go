@@ -349,6 +349,9 @@ func isValidHexChecksum(s string) bool {
 	return true
 }
 
+// Litho lazily indexes installed fonts once for all conversions using this option.
+var remediationFonts = pdf.WithSystemFonts()
+
 func tryLithoRemediatePDFA2b(ctx context.Context, input []byte) ([]byte, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, fmt.Errorf("context canceled before litho remediation: %w", err)
@@ -366,7 +369,7 @@ func tryLithoRemediatePDFA2b(ctx context.Context, input []byte) ([]byte, error) 
 		_ = writer.Close()
 	}()
 
-	if _, err := writer.RemediatePDFA(ctx, models.PDFA2b, pdf.WithSystemFonts()); err != nil {
+	if _, err := writer.RemediatePDFA(ctx, models.PDFA2b, remediationFonts); err != nil {
 		return nil, fmt.Errorf("remediate fallback pdf to pdf/a-2b: %w", err)
 	}
 

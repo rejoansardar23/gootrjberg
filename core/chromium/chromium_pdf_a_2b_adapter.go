@@ -425,7 +425,7 @@ func remediatePDFFileToPDFA2b(ctx context.Context, pdfPath string) ([]byte, erro
 		_ = w.Close()
 	}()
 
-	if _, err := w.RemediatePDFA(ctx, models.PDFA2b, litho.WithSystemFonts()); err != nil {
+	if _, err := w.RemediatePDFA(ctx, models.PDFA2b, remediationFonts); err != nil {
 		return nil, fmt.Errorf("remediate PDF/A-2b: %w", err)
 	}
 
@@ -629,6 +629,16 @@ func (a *ResilientAdapter) Render(ctx context.Context, req *RenderRequest, corre
 func (a *ResilientAdapter) RenderForJob(ctx context.Context, jobID string, req *RenderRequest, correlationID string) ([]byte, bool, error) {
 	ctx, cancelBudget := context.WithTimeout(ctx, a.mediaPDFTimeout)
 	defer cancelBudget()
+	// Reserve part of the overall deadline for generating a validated summary.
+	// Both contexts remain children of the caller, including on early cancellation.
+	renderCtx := ctx
+	if a.enableFallback {
+		deadline, _ := ctx.Deadline()
+		reserve := min(500*time.Millisecond, time.Until(deadline)/2)
+		var cancelRender context.CancelFunc
+		renderCtx, cancelRender = context.WithDeadline(ctx, deadline.Add(-reserve))
+		defer cancelRender()
+	}
 	if !a.breaker.Allow() {
 		return a.handleUnavailable(ctx, jobID, req, correlationID, "circuit breaker is open", ErrCircuitOpen)
 	}
@@ -644,7 +654,7 @@ func (a *ResilientAdapter) RenderForJob(ctx context.Context, jobID string, req *
 			return a.handleUnavailable(ctx, jobID, req, correlationID, "circuit breaker is open", ErrCircuitOpen)
 		}
 
-		attemptCtx, cancel := context.WithTimeout(ctx, a.mediaPDFTimeout)
+		attemptCtx, cancel := context.WithCancel(renderCtx)
 		pdfBytes, err := a.backend.RenderPDFA2b(attemptCtx, a.logger, req)
 		cancel()
 
@@ -675,7 +685,7 @@ func (a *ResilientAdapter) RenderForJob(ctx context.Context, jobID string, req *
 			slog.Duration("backoff", delay),
 			slog.String("error", err.Error()),
 		)
-		if sleepErr := a.sleepFunc(ctx, delay); sleepErr != nil {
+		if sleepErr := a.sleepFunc(renderCtx, delay); sleepErr != nil {
 			if errors.Is(sleepErr, context.Canceled) {
 				return nil, false, fmt.Errorf("retry backoff canceled: %w", sleepErr)
 			}
