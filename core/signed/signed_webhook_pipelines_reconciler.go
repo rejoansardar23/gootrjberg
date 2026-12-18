@@ -62,6 +62,7 @@ type snapshotCanonical struct {
 }
 
 type auditCanonical struct {
+	DeliveryBinding      string         `json:"delivery_binding,omitempty"`
 	TransitionSHA256     string         `json:"transition_sha256,omitempty"`
 	ID                   string         `json:"id"`
 	TenantID             string         `json:"tenant_id"`
@@ -318,6 +319,7 @@ func ComputeAuditChecksum(rec *StateRecord) string {
 		return ""
 	}
 	payload := auditCanonical{
+		DeliveryBinding:      rec.DeliveryBinding,
 		TransitionSHA256:     rec.TransitionSHA256,
 		ID:                   rec.ID,
 		TenantID:             rec.TenantID,
@@ -544,6 +546,30 @@ func VerifyAuditChain(rec *StateRecord) error {
 	}
 
 	return nil
+}
+
+// deliveryBinding prevents false replays when only routing secrets or signing
+// configuration change. The full URL and header values never go to disk.
+// The domain prefix separates this MAC from the timestamped webhook signature.
+func (s *HMACSigner) deliveryBinding(tenant, keyID string, req *PipelineRequest) (string, error) {
+	if s == nil || len(s.keys[keyID]) == 0 {
+		return "", ErrUnknownSigningKey
+	}
+	headers := make(map[string]string, len(req.ExtraHeaders))
+	for k, v := range req.ExtraHeaders {
+		headers[strings.ToLower(k)] = v
+	}
+	encoded, err := json.Marshal(struct {
+		Tenant, Key, Method, URL string
+		Headers                  map[string]string
+	}{tenant, keyID, req.Method, req.WebhookURL, headers})
+	if err != nil {
+		return "", fmt.Errorf("encode routing identity: %w", err)
+	}
+	mac := hmac.New(sha256.New, s.keys[keyID])
+	mac.Write([]byte("gootrjberg/signed/delivery/v1\x00"))
+	mac.Write(encoded)
+	return hex.EncodeToString(mac.Sum(nil)), nil
 }
 
 // NewHMACSigner constructs an [HMACSigner] with a primary signing key, optional

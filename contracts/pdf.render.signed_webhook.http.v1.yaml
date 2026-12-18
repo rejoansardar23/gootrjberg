@@ -637,6 +637,10 @@ components:
           type: string
         status:
           $ref: "#/components/schemas/PipelineStatus"
+        delivery_binding:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+          description: Opaque routing MAC for replay checks. A different URL query, header value or key conflicts. Legacy records without a binding cannot establish routing equivalence and return 409 on HTTP replay.
         webhook_url_redacted:
           type: string
         method:
