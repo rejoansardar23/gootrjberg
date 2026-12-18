@@ -740,6 +740,16 @@ func (c *DeterministicCache) Stats() CacheStats {
 	}
 }
 
+var fallbackResources = summaryfont.Prepare(func(ctx context.Context, alphabet string) []byte {
+	sum := sha256.Sum256([]byte(alphabet))
+	id := sum[:pdfDocumentIDLen]
+	seed, ok := tryRemediatePDFA2b(ctx, buildBaselinePDFA2b(alphabet, DefaultPDFProfile, nil, id), id)
+	if !ok {
+		return nil
+	}
+	return seed
+})
+
 // GenerateDeterministicFallbackPDF produces a deterministic, spec-valid
 // PDF/A-2b summary offline without invoking LibreOffice.
 func GenerateDeterministicFallbackPDF(ctx context.Context, req *ConvertRequest, jobID string) ([]byte, error) {
@@ -762,7 +772,6 @@ func GenerateDeterministicFallbackPDF(ctx context.Context, req *ConvertRequest, 
 			filenames = append(filenames, cleanName)
 		}
 	}
-	sort.Strings(filenames)
 
 	safeJobID := sanitizePDFText(jobID)
 	if safeJobID == "" {
@@ -770,16 +779,39 @@ func GenerateDeterministicFallbackPDF(ctx context.Context, req *ConvertRequest, 
 	}
 	safeProfile := sanitizePDFText(profile)
 
-	seed := sha256.Sum256([]byte(safeJobID + "\x1f" + safeProfile + "\x1f" + strings.Join(filenames, ",")))
+	seed := sha256.Sum256([]byte(safeJobID + "\x1f" + safeProfile + "\x1f" + strings.Join(filenames, "\x1f")))
 	docID := seed[:pdfDocumentIDLen]
 
+	if res := fallbackResources(); res != nil {
+		return validateSummary(ctx, buildSummary(safeJobID, safeProfile, filenames, docID, res))
+	}
 	baseline := buildBaselinePDFA2b(safeJobID, safeProfile, filenames, docID)
 
 	remediated, ok := tryRemediatePDFA2b(ctx, baseline, docID)
 	if ok {
-		return remediated, nil
+		return validateSummary(ctx, remediated)
 	}
 	return nil, fmt.Errorf("cannot remediate fallback PDF/A-2b for job %q", jobID)
+}
+
+// Verify the final bytes, including the cross-reference table.
+func validateSummary(ctx context.Context, data []byte) ([]byte, error) {
+	r, err := litho.Open(ctx, bytes.NewReader(data), int64(len(data)))
+	if err != nil {
+		return nil, fmt.Errorf("open summary: %w", err)
+	}
+	defer func() { _ = r.Close() }()
+	violations, err := r.ValidatePDFAReport(ctx, models.PDFA2b)
+	if err != nil {
+		return nil, fmt.Errorf("validate summary: %w", err)
+	}
+	if len(violations) > 0 {
+		return nil, fmt.Errorf("summary has %d PDF/A-2b violations", len(violations))
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("summary interrupted: %w", err)
+	}
+	return data, nil
 }
 
 func tryRemediatePDFA2b(ctx context.Context, baseline, docID []byte) ([]byte, bool) {
@@ -809,6 +841,10 @@ func tryRemediatePDFA2b(ctx context.Context, baseline, docID []byte) ([]byte, bo
 }
 
 func buildBaselinePDFA2b(jobID, profile string, filenames []string, docID []byte) []byte {
+	return buildSummary(jobID, profile, filenames, docID, nil)
+}
+
+func buildSummary(jobID, profile string, filenames []string, docID []byte, res *summaryfont.Resources) []byte {
 	lines := make([]string, 0, 5+len(filenames))
 	lines = append(lines,
 		"Degraded Offline Fallback Document",
@@ -826,10 +862,17 @@ func buildBaselinePDFA2b(jobID, profile string, filenames []string, docID []byte
 	}
 
 	var content bytes.Buffer
-	content.WriteString("BT\n/F1 11 Tf\n50 780 Td\n16 TL\n")
+	content.WriteString("BT\n50 780 Td\n16 TL\n")
+	var previous float64
 	for i, line := range lines {
 		if i > 0 {
 			content.WriteString("T*\n")
+		}
+		// Bound the full line within the 495pt text area, even at the filename limit.
+		size := min(11.0, 495.0/float64(max(1, len(line))))
+		if size != previous {
+			fmt.Fprintf(&content, "/F1 %.6f Tf\n", size)
+			previous = size
 		}
 		content.WriteString("(")
 		content.WriteString(escapePDFString(line))
@@ -857,6 +900,9 @@ func buildBaselinePDFA2b(jobID, profile string, filenames []string, docID []byte
   </rdf:RDF>
 </x:xmpmeta>
 <?xpacket end="w"?>`, escapeXMLText(jobID))
+	if res != nil {
+		return res.Render(contentBytes, []byte(xmp), 595, 842, hex.EncodeToString(docID))
+	}
 
 	var buf bytes.Buffer
 	buf.WriteString("%PDF-1.7\n%\xe2\xe3\xcf\xd3\n")

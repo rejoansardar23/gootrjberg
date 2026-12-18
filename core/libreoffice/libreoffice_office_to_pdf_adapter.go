@@ -510,6 +510,9 @@ func NewResilientAdapter(backend ConversionBackend, logger *slog.Logger, cfg Ada
 		cfg.FailureWindow = DefaultCircuitFailureWindow
 	}
 
+	if cfg.EnableFallback {
+		fallbackResources()
+	}
 	adapter := &ResilientAdapter{
 		backend:         backend,
 		breaker:         NewCircuitBreaker(cfg.FailureThreshold, cfg.FailureWindow, cfg.ProbeInterval),
@@ -618,13 +621,25 @@ func (a *ResilientAdapter) Convert(ctx context.Context, req *ConvertRequest, job
 		return a.handleUnavailable(ctx, req, jobID, 0, start, ErrCircuitOpen)
 	}
 
+	// Backoff and conversion share the caller's deadline. Reserve time for
+	// a validated summary without detaching from cancellation.
+	convertCtx := ctx
+	if deadline, ok := ctx.Deadline(); ok && a.enableFallback {
+		reserve := min(DefaultFallbackTimeout, time.Until(deadline)/2)
+		var cancel context.CancelFunc
+		convertCtx, cancel = context.WithDeadline(ctx, deadline.Add(-reserve))
+		defer cancel()
+	}
 	var lastErr error
 	attempts := 0
 
 	for attempt := 0; attempt <= a.maxRetries; attempt++ {
 		if attempt > 0 {
-			if err := sleepWithJitter(ctx, attempt); err != nil {
+			if err := sleepWithJitter(convertCtx, attempt); err != nil {
 				a.breaker.ReleaseHalfOpen()
+				if ctx.Err() == nil && errors.Is(err, context.DeadlineExceeded) {
+					return a.handleUnavailable(ctx, req, jobID, attempts, start, lastErr)
+				}
 				return nil, fmt.Errorf("retry backoff canceled: %w", err)
 			}
 			if !a.breaker.Allow() {
@@ -634,8 +649,11 @@ func (a *ResilientAdapter) Convert(ctx context.Context, req *ConvertRequest, job
 		}
 
 		attempts++
-		attemptCtx, cancel := context.WithTimeout(ctx, a.mediaPDFTimeout)
+		attemptCtx, cancel := context.WithTimeout(convertCtx, a.mediaPDFTimeout)
 		pdfBytes, err := a.backend.ConvertToPDF(attemptCtx, a.logger, req)
+		if err == nil {
+			err = attemptCtx.Err()
+		}
 		cancel()
 
 		if err == nil {
@@ -678,7 +696,7 @@ func (a *ResilientAdapter) Convert(ctx context.Context, req *ConvertRequest, job
 			slog.Any("error", err),
 		)
 
-		if !a.Healthy() {
+		if !a.Healthy() || convertCtx.Err() != nil {
 			return a.handleUnavailable(ctx, req, jobID, attempts, start, lastErr)
 		}
 	}
@@ -978,7 +996,10 @@ func (a *ResilientAdapter) handleUnavailable(ctx context.Context, req *ConvertRe
 		}
 	}
 
-	fbCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), DefaultFallbackTimeout)
+	if err := ctx.Err(); err != nil {
+		return nil, fmt.Errorf("fallback interrupted: %w", err)
+	}
+	fbCtx, cancel := context.WithTimeout(ctx, DefaultFallbackTimeout)
 	defer cancel()
 
 	fbBytes, fbErr := GenerateDeterministicFallbackPDF(fbCtx, req, jobID)
