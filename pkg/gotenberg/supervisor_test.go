@@ -1093,38 +1093,49 @@ func TestProcessSupervisor_QueueSizeCAS(t *testing.T) {
 	ps.semaphore <- struct{}{}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
-	defer cancel()
-
 	goroutines := 100
 	var wg sync.WaitGroup
-	var exceeded atomic.Int64
+	rejected := make(chan struct{}, goroutines)
+	defer func() {
+		cancel()
+		wg.Wait()
+	}()
 
 	for range goroutines {
 		wg.Go(func() {
 			err := ps.Run(ctx, logger, func() error {
+				t.Error("a task ran while the only slot was held")
 				return nil
 			})
-			if err != nil {
-				if errors.Is(err, ErrMaximumQueueSizeExceeded) {
-					exceeded.Add(1)
-				}
+			switch {
+			case errors.Is(err, ErrMaximumQueueSizeExceeded):
+				rejected <- struct{}{}
+			case !errors.Is(err, context.Canceled):
+				t.Errorf("unexpected admission outcome: %v", err)
 			}
 		})
 	}
 
-	// Wait a bit for goroutines to queue up.
-	time.Sleep(50 * time.Millisecond)
-
-	currentQueue := ps.ReqQueueSize()
-	if currentQueue > maxQueueSize {
-		t.Fatalf("queue size %d exceeded max %d", currentQueue, maxQueueSize)
+	// Holding the sole slot keeps admitted requests queued. A fixed sleep
+	// can cancel slow starters before they ever contend for a queue entry.
+	wantRejected := goroutines - int(maxQueueSize)
+	for i := range wantRejected {
+		select {
+		case <-rejected:
+		case <-ctx.Done():
+			t.Fatalf("received only %d of %d required rejections: %v", i, wantRejected, ctx.Err())
+		}
 	}
-
+	if got := ps.ReqQueueSize(); got != maxQueueSize {
+		t.Errorf("expected exactly %d queued requests, got %d", maxQueueSize, got)
+	}
 	cancel()
 	wg.Wait()
-
-	if exceeded.Load() < int64(goroutines)-maxQueueSize {
-		t.Errorf("expected at least %d rejections, got %d", goroutines-int(maxQueueSize), exceeded.Load())
+	if extra := len(rejected); extra != 0 {
+		t.Errorf("expected %d rejections, got %d", wantRejected, wantRejected+extra)
+	}
+	if got := ps.ReqQueueSize(); got != 0 {
+		t.Errorf("cancellation left %d queued requests", got)
 	}
 }
 

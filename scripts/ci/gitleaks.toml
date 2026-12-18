@@ -1,0 +1,21 @@
+[extend]
+useDefault = true
+
+# Exactly two public sample values resemble tokens. Keep every other rule
+# active, even on these lines. Never exclude a whole test or collection.
+[[rules]]
+id = "generic-api-key"
+
+[[rules.allowlists]]
+description = "Idempotency label in the Template Merge example"
+condition = "AND"
+paths = ['''^\.bruno/PDF/Template Merge Engine v2/Submit Template Merge v2\.bru$''']
+regexTarget = "match"
+regexes = ['''^Idempotency-K[e]y: bruno-merge-v2-001$''']
+
+[[rules.allowlists]]
+description = "RFC 6455 handshake nonce in the missing Connection header test"
+condition = "AND"
+paths = ['''^core/signed/signed_webhook_pipelines_test\.go$''']
+regexTarget = "match"
+regexes = ['''^Sec-WebSocket-K[e]y", "dGhlIHNhbXBsZSBub25jZQ=="$''']

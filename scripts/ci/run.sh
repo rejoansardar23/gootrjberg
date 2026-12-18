@@ -83,10 +83,19 @@ case "${1:-}" in
     (cd cmd/gootrjberg && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -scan module)
     go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
     npm audit --audit-level=high
+    GOBIN="$tmp" go install github.com/zricethezav/gitleaks/v8@v8.24.2
+    config=scripts/ci/gitleaks.toml
+    if git cat-file -e "$base:$config" 2> /dev/null; then
+      git show "$base:$config" > "$tmp/trusted.toml"
+      config="$tmp/trusted.toml"
+    fi
+    python3 scripts/ci/scan_control.py "$tmp/gitleaks" "$config"
+    touch "$tmp/.gitleaksignore"
+    flags=(--no-banner --redact --ignore-gitleaks-allow --config "$config" --gitleaks-ignore-path "$tmp/.gitleaksignore")
     if [[ "$base" = "$(git rev-parse HEAD)" ]]; then
-      go run github.com/zricethezav/gitleaks/v8@v8.24.2 dir --redact --no-banner .
+      "$tmp/gitleaks" dir "${flags[@]}" .
     else
-      go run github.com/zricethezav/gitleaks/v8@v8.24.2 git --redact --no-banner --log-opts="$base..HEAD" .
+      "$tmp/gitleaks" git "${flags[@]}" --log-opts="$base..HEAD" .
     fi
     ;;
   build)
