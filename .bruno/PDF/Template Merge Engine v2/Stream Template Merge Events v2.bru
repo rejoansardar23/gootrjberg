@@ -1,0 +1,23 @@
+meta {
+  name: Stream Template Merge Events v2
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/template-merge-engine/{{jobId}}/events
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Accept: text/event-stream
+  Cache-Control: no-cache
+  X-Tenant-ID: {{tenantId}}
+  ~Last-Event-ID: {{lastEventId}}
+  ~X-Correlation-ID: {{traceId}}
+}

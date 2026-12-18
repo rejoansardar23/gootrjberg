@@ -1,0 +1,21 @@
+meta {
+  name: Get Template Merge Job v2
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/template-merge-engine/{{jobId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  ~X-Correlation-ID: {{traceId}}
+}
