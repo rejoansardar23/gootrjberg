@@ -1,0 +1,26 @@
+meta {
+  name: Download PDF-A-2b v2 Artifact
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/chromium-pdf-a-2b/:id/artifact
+  body: none
+  auth: none
+}
+
+params:path {
+  id: {{jobId}}
+}
+
+headers {
+  Accept: application/pdf
+  X-Tenant-ID: {{tenantId}}
+  Authorization: Bearer {{bearerToken}}
+}
+
+docs {
+  Downloads the binary ISO 19005-2 PDF/A-2b artifact (`application/pdf`) for a completed or degraded-fallback job.
+  The `X-Tenant-ID` header must match the owning tenant; non-terminal jobs return a structured `[SES-2]` error envelope.
+}

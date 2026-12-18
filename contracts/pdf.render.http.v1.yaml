@@ -1,0 +1,947 @@
+openapi: 3.1.0
+info:
+  title: gootrjberg Chromium PDF/A-2b HTTP API
+  version: 1.0.0
+  summary: Versioned HTTP contract for R01-F01 Chromium PDF/A-2b rendering
+  description: |
+    OpenAPI 3.1.0 specification for contract `contracts.pdf.render.http.v1`
+    owned by `OWN-01` (Feature `R01-F01`: Chromium PDF/A-2b).
+    Supports tenant-isolated idempotent job submission, authoritative job state
+    retrieval with SHA-256 audit checkpoints, CloudEvents 1.0 Server-Sent Events
+    streaming (`com.signet.r01.chromium_pdf_a_2b.v1`), and binary PDF/A-2b
+    artifact downloads.
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+tags:
+  - name: Chromium PDF/A-2b
+    description: Tenant-scoped HTML/URL to ISO 19005-2 PDF/A-2b rendering jobs
+  - name: Health
+    description: Service liveness and readiness probes
+security:
+  - BearerAuth: []
+paths:
+  /api/v2/gootrjberg/chromium-pdf-a-2b:
+    post:
+      operationId: submitChromiumPDFA2bJob
+      summary: Submit a Chromium PDF/A-2b render job
+      description: |
+        Validates a versioned `RenderRequest` (`schema_version: 2026-01-v2`),
+        enforces tenant isolation (`X-Tenant-ID`) and idempotency
+        (`Idempotency-Key`), and executes the Chromium rendering and ISO 19005-2
+        PDF/A-2b remediation pipeline synchronously (HTTP 200) or asynchronously
+        (HTTP 202 when `async: true` or when replaying a job still in progress).
+        Use `Accept: text/event-stream` to stream updates on the POST itself.
+        When Chromium is unavailable, the degraded artifact is a deterministic
+        PDF/A-2b summary of the request. Check `degraded_fallback_used` before
+        using it as a rendered document. Disable fallback to require full fidelity.
+      tags:
+        - Chromium PDF/A-2b
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/GotenbergTraceHeader"
+        - $ref: "#/components/parameters/TenantRoleHeader"
+        - name: Last-Event-ID
+          in: header
+          description: Resume inline events after this cursor on replay
+          schema: { type: string }
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RenderRequest"
+            examples:
+              syncHtml:
+                summary: Synchronous HTML to PDF/A-2b render
+                value:
+                  schema_version: 2026-01-v2
+                  source_type: html
+                  html: "<!doctype html><html><body><h1>Invoice 2026-01</h1></body></html>"
+                  pdf_profile: PDF/A-2b
+                  options:
+                    paper_width: 8.27
+                    paper_height: 11.69
+                    margin_top: 0.39
+                    margin_bottom: 0.39
+                    margin_left: 0.39
+                    margin_right: 0.39
+                    print_background: true
+                    wait_delay: 0s
+                  async: false
+                  metadata:
+                    document_class: invoice
+              asyncUrlWithPipeline:
+                summary: Asynchronous URL render with remediation pipeline
+                value:
+                  schema_version: 2026-01-v2
+                  source_type: url
+                  url: https://example.com/report
+                  pdf_profile: PDF/A-2b
+                  pipeline:
+                    - id: render
+                      op: render_chromium
+                    - id: remediate
+                      op: remediate_pdfa2b
+                      depends_on:
+                        - render
+                      params:
+                        profile: PDF/A-2b
+                  async: true
+      responses:
+        "200":
+          description: Completed job or inline event stream
+          headers:
+            X-Idempotency-Replayed:
+              schema: { type: boolean }
+            X-Audit-Checksum:
+              schema: { type: string }
+            X-Degraded-Fallback:
+              schema: { type: boolean }
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+            text/event-stream:
+              schema:
+                {
+                  type: string,
+                  description: Server-Sent Events containing CloudEvent JSON,
+                }
+        "202":
+          description: Accepted for processing or replayed before the original job finished
+          headers:
+            X-Idempotency-Replayed:
+              schema: { type: boolean }
+            X-Audit-Checksum:
+              schema: { type: string }
+            X-Degraded-Fallback:
+              schema: { type: boolean }
+            Location:
+              description: Tenant-scoped job status URL including the configured root path
+              schema: { type: string, format: uri-reference }
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AcceptedResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "413":
+          description: Request or normalized payload exceeds 8 MiB
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "503":
+          $ref: "#/components/responses/ProviderUnavailable"
+  /api/v2/gootrjberg/chromium-pdf-a-2b/{id}:
+    get:
+      operationId: getChromiumPDFA2bJob
+      summary: Get Chromium PDF/A-2b job status and audit chain
+      description: |
+        Returns the authoritative `StateRecord` persisted in
+        `gootrjberg_core_f01_state_f01` for the requested job identifier.
+        Enforces strict tenant ownership to prevent cross-tenant IDOR access.
+      tags:
+        - Chromium PDF/A-2b
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/GotenbergTraceHeader"
+        - $ref: "#/components/parameters/TenantRoleHeader"
+      responses:
+        "200":
+          description: Authoritative job state record
+          headers:
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "504":
+          description: Control operation timed out
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v2/gootrjberg/chromium-pdf-a-2b/{id}/events:
+    get:
+      operationId: streamChromiumPDFA2bJobEvents
+      summary: Stream job lifecycle CloudEvents over Server-Sent Events
+      description: |
+        Streams `CloudEvent` frames (`type: com.signet.r01.chromium_pdf_a_2b.v1`)
+        over `text/event-stream` as the job transitions through
+        `validated`, `rendering`, `remediating`, and terminal states
+        (`completed`, `degraded_fallback`, or `failed`).
+      tags:
+        - Chromium PDF/A-2b
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/GotenbergTraceHeader"
+        - $ref: "#/components/parameters/TenantRoleHeader"
+        - name: Last-Event-ID
+          in: header
+          required: false
+          description: Optional SSE cursor for resuming an interrupted stream
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Server-Sent Events stream of CloudEvents 1.0 envelopes
+          headers:
+            Cache-Control:
+              description: Disables proxy caching for live event streams
+              schema:
+                type: string
+                example: no-cache
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/CloudEvent"
+              example: |
+                id: evt-0001
+                event: com.signet.r01.chromium_pdf_a_2b.v1
+                data: {"specversion":"1.0","type":"com.signet.r01.chromium_pdf_a_2b.v1","source":"/gootrjberg/OWN-01/R01-F01","id":"evt-0001","time":"2026-01-15T12:00:00Z","subject":"job-123","tenant_id":"tenant-acme","correlation_id":"trace-123","status":"completed","progress":100,"audit_checksum":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","degraded_fallback_used":false}
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "504":
+          description: Control operation timed out
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /api/v2/gootrjberg/chromium-pdf-a-2b/{id}/artifact:
+    get:
+      operationId: downloadChromiumPDFA2bArtifact
+      summary: Download the rendered PDF/A-2b artifact
+      description: |
+        Returns the binary ISO 19005-2 PDF/A-2b document produced for a
+        completed or degraded-fallback job. Enforces tenant isolation.
+      tags:
+        - Chromium PDF/A-2b
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/GotenbergTraceHeader"
+        - $ref: "#/components/parameters/TenantRoleHeader"
+      responses:
+        "200":
+          description: Rendered PDF/A-2b binary artifact
+          headers:
+            Content-Disposition:
+              description: Attachment filename for the rendered PDF/A-2b artifact
+              schema:
+                type: string
+                example: attachment; filename="job-123.pdf"
+            X-Content-SHA256:
+              description: Hex-encoded SHA-256 digest of the returned PDF bytes
+              schema:
+                type: string
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "504":
+          description: Control operation timed out
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/ErrorEnvelope" }
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/ArtifactNotReady"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+  /healthz:
+    head:
+      operationId: checkHealthHeaders
+      summary: Probe service health without a response body
+      tags: [Health]
+      security: []
+      responses:
+        "200": { description: Service healthy }
+        "503": { description: Service unavailable }
+    get:
+      operationId: getHealthz
+      summary: Service liveness and readiness health check
+      description: |
+        Reports operational readiness of the gootrjberg service and its active
+        modules in Gotenberg's `alexliesenfeld/health` JSON format.
+      tags:
+        - Health
+      security: []
+      responses:
+        "200":
+          description: Service is up and ready to accept traffic
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+        "503":
+          description: Service or one of its dependencies is down
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/HealthResponse"
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      description: |
+        Standalone local RBAC requires a configured bearer token bound to the tenant and role.
+        OIDC mode uses signed and verified sub, tenant_id and role claims.
+        Without configured credentials local RBAC denies access.
+  headers:
+    GotenbergTrace:
+      description: Correlation identifier echoed on responses and embedded in audit logs
+      schema:
+        type: string
+  parameters:
+    JobIDPath:
+      name: id
+      in: path
+      required: true
+      description: Unique identifier of the Chromium PDF/A-2b render job
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[A-Za-z0-9._:-]+$"
+    TenantIDHeader:
+      name: X-Tenant-ID
+      in: header
+      required: true
+      description: Tenant identifier enforcing strict multi-tenant data isolation
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[A-Za-z0-9._:-]+$"
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-supplied idempotency key scoped per tenant
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[A-Za-z0-9._:-]+$"
+    GotenbergTraceHeader:
+      name: Gotenberg-Trace
+      in: header
+      required: false
+      description: Optional caller correlation identifier propagated to logs and CloudEvents
+      schema:
+        type: string
+        maxLength: 128
+    TenantRoleHeader:
+      name: X-Tenant-Role
+      in: header
+      required: false
+      description: Role override for explicit permissive-dev mode only
+      schema:
+        type: string
+        example: render:write
+  responses:
+    BadRequest:
+      description: "[SES-2] Schema, header, or parameter validation failed"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_VALIDATION_FAILED
+            message: 'invalid render request schema: unsupported schema_version "2025-01-v1", expected "2026-01-v2"'
+            retryable: false
+            degraded_fallback_used: false
+            correlation_id: trace-400
+    Unauthorized:
+      description: "[SES-2] Missing or invalid authentication credentials"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_UNAUTHORIZED
+            message: unauthorized request
+            retryable: false
+            degraded_fallback_used: false
+            correlation_id: trace-401
+    Forbidden:
+      description: "[SES-2] Caller lacks permission or attempted cross-tenant IDOR access"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_FORBIDDEN
+            message: forbidden request
+            retryable: false
+            degraded_fallback_used: false
+            correlation_id: trace-403
+    NotFound:
+      description: "[SES-2] Render job or artifact not found in the caller's tenant scope"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_NOT_FOUND
+            message: resource not found
+            retryable: false
+            degraded_fallback_used: false
+            correlation_id: trace-404
+    IdempotencyConflict:
+      description: "[SES-2] Idempotency key was reused with a different request payload"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_IDEMPOTENCY_CONFLICT
+            message: idempotency key conflict
+            retryable: false
+            degraded_fallback_used: false
+            correlation_id: trace-409
+    ArtifactNotReady:
+      description: "[SES-2] Job has not reached a terminal state with an available PDF/A-2b artifact"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_NOT_FOUND
+            message: artifact not ready for job in non-terminal status
+            retryable: true
+            degraded_fallback_used: false
+            correlation_id: trace-409
+    UnprocessableEntity:
+      description: "[SES-2] Pipeline DAG contains a dependency cycle or exceeds complexity limits"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_VALIDATION_FAILED
+            message: pipeline contains a dependency cycle
+            retryable: false
+            degraded_fallback_used: false
+            correlation_id: trace-422
+    TooManyRequests:
+      description: "[SES-2] Tenant concurrency or rate limit exceeded"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_PROVIDER_UNAVAILABLE
+            message: concurrency queue saturated
+            retryable: true
+            degraded_fallback_used: false
+            correlation_id: trace-429
+    InternalServerError:
+      description: "[SES-2] Unexpected internal server failure"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_PROVIDER_UNAVAILABLE
+            message: internal render execution failure
+            retryable: true
+            degraded_fallback_used: false
+            correlation_id: trace-500
+    ProviderUnavailable:
+      description: "[SES-2] Chromium provider circuit breaker open or backend unavailable"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+          example:
+            code: OWN01_PROVIDER_UNAVAILABLE
+            message: provider circuit breaker is open
+            retryable: true
+            degraded_fallback_used: false
+            correlation_id: trace-503
+  schemas:
+    JobStatus:
+      type: string
+      description: Authoritative lifecycle state of a Chromium PDF/A-2b render job
+      enum:
+        - pending
+        - validated
+        - rendering
+        - remediating
+        - completed
+        - degraded_fallback
+        - failed
+    RenderOptions:
+      type: object
+      description: Page geometry and print configuration for Chromium rendering
+      additionalProperties: false
+      properties:
+        paper_width:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 200
+          description: Paper width in inches
+        paper_height:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 200
+          description: Paper height in inches
+        margin_top:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 50
+          description: Top page margin in inches
+        margin_bottom:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 50
+          description: Bottom page margin in inches
+        margin_left:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 50
+          description: Left page margin in inches
+        margin_right:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 50
+          description: Right page margin in inches
+        landscape:
+          type: boolean
+          description: Render pages in landscape orientation when true
+        print_background:
+          type: boolean
+          description: Print CSS background graphics when true
+        prefer_css_page_size:
+          type: boolean
+          description: Honor CSS @page size declarations over paper_width and paper_height
+        wait_delay:
+          type: string
+          description: Go duration string between 0s and 25s to wait before printing
+          example: 500ms
+    PipelineNode:
+      type: object
+      description: Single execution stage within a render pipeline DAG (max 32 nodes, max depth 8)
+      required:
+        - id
+        - op
+      additionalProperties: false
+      properties:
+        id:
+          type: string
+          minLength: 1
+          description: Unique node identifier within the pipeline
+        op:
+          type: string
+          enum:
+            - validate
+            - render_chromium
+            - remediate_pdfa2b
+            - checksum
+          examples:
+            - render_chromium
+            - remediate_pdfa2b
+          description: Operation name executed by this node
+        depends_on:
+          type: array
+          description: Upstream node identifiers that must finish before this node runs
+          items:
+            type: string
+        params:
+          type: object
+          description: Only the PDF/A-2b profile for remediate_pdfa2b is supported
+          properties:
+            profile: { type: string, const: PDF/A-2b }
+          additionalProperties: false
+    RenderRequest:
+      type: object
+      description: Versioned input contract for Chromium PDF/A-2b rendering
+      oneOf:
+        - required: [html]
+          properties: { source_type: { const: html } }
+          not: { required: [url] }
+        - required: [url]
+          properties: { source_type: { const: url } }
+          not: { required: [html] }
+      required:
+        - schema_version
+        - source_type
+        - pdf_profile
+      additionalProperties: false
+      properties:
+        schema_version:
+          type: string
+          const: 2026-01-v2
+          default: 2026-01-v2
+          description: Supported request schema version
+        source_type:
+          type: string
+          enum:
+            - html
+            - url
+          description: Input source kind for Chromium rendering
+        html:
+          type: string
+          minLength: 1
+          pattern: '\S'
+          maxLength: 4194304
+          description: Inline HTML document (required when source_type is html)
+        url:
+          type: string
+          format: uri
+          pattern: "^https?://"
+          description: Target HTTP or HTTPS URL (required when source_type is url)
+        pdf_profile:
+          type: string
+          const: PDF/A-2b
+          default: PDF/A-2b
+          description: Target ISO 19005-2 PDF/A conformance profile
+        options:
+          $ref: "#/components/schemas/RenderOptions"
+        pipeline:
+          type: array
+          maxItems: 32
+          description: Optional dependencies on the four mandatory stages. Ordered nodes must be a subsequence of validate, render_chromium, remediate_pdfa2b and checksum.
+          items:
+            $ref: "#/components/schemas/PipelineNode"
+        async:
+          type: boolean
+          default: false
+          description: Return HTTP 202 immediately and process asynchronously when true
+        metadata:
+          type: object
+          maxProperties: 32
+          propertyNames: { minLength: 1, maxLength: 64 }
+          description: Arbitrary key-value document metadata (keys <= 64 chars, values <= 512 chars)
+          additionalProperties:
+            type: string
+            maxLength: 512
+    StateCheckpoint:
+      type: object
+      description: Single checksummed transition in the job audit chain
+      required:
+        - sequence
+        - from
+        - to
+        - timestamp
+        - checksum
+      properties:
+        sequence:
+          type: integer
+          minimum: 1
+          description: Monotonically increasing transition sequence number
+        from:
+          $ref: "#/components/schemas/JobStatus"
+        to:
+          $ref: "#/components/schemas/JobStatus"
+        timestamp:
+          type: string
+          format: date-time
+          description: UTC timestamp when the transition was recorded
+        checksum:
+          type: string
+          description: Hex-encoded SHA-256 audit checksum for this transition
+        detail:
+          type: string
+          description: Optional operator or transition detail message
+    StateRecord:
+      type: object
+      description: Authoritative state and audit chain persisted in gootrjberg_core_f01_state_f01
+      required:
+        - id
+        - tenant_id
+        - idempotency_key
+        - status
+        - payload_json
+        - payload_sha256
+        - audit_checksum
+        - prev_checksum
+        - step_count
+        - degraded_fallback_used
+        - pdf_profile
+        - correlation_id
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: Unique render job identifier
+        tenant_id:
+          type: string
+          description: Owning tenant identifier
+        idempotency_key:
+          type: string
+          description: Tenant-scoped idempotency key associated with the job
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        payload_json:
+          type: object
+          description: Canonical serialized RenderRequest payload
+          additionalProperties: true
+        payload_sha256:
+          type: string
+          description: Hex-encoded SHA-256 digest of the canonical request payload
+        audit_checksum:
+          type: string
+          description: Current head SHA-256 checksum of the state transition chain
+        prev_checksum:
+          type: string
+          description: Previous SHA-256 checksum linked into the audit chain
+        step_count:
+          type: integer
+          minimum: 0
+          description: Total number of validated state transitions recorded
+        degraded_fallback_used:
+          type: boolean
+          description: Indicates whether the deterministic PDF/A-2b fallback generator was used
+        pdf_base64:
+          type: string
+          format: byte
+          description: Optional base64-encoded PDF/A-2b bytes when inlined
+        pdf_sha256:
+          type: string
+          description: Hex-encoded SHA-256 digest of the produced PDF/A-2b artifact
+        pdf_bytes:
+          type: integer
+          minimum: 0
+          description: Size of the produced PDF/A-2b artifact in bytes
+        pdf_profile:
+          type: string
+          example: PDF/A-2b
+          description: Target PDF/A conformance profile
+        correlation_id:
+          type: string
+          description: Correlation identifier for tracing across logs and SSE events
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"
+        checkpoints:
+          type: array
+          description: Ordered list of checksummed transition checkpoints
+          items:
+            $ref: "#/components/schemas/StateCheckpoint"
+        created_at:
+          type: string
+          format: date-time
+          description: UTC creation timestamp
+        updated_at:
+          type: string
+          format: date-time
+          description: UTC last-updated timestamp
+    AcceptedResponse:
+      description: Asynchronous 202 Accepted job envelope extending StateRecord with event stream and artifact URLs
+      allOf:
+        - $ref: "#/components/schemas/StateRecord"
+        - type: object
+          required:
+            - events_url
+            - artifact_url
+          properties:
+            events_url:
+              type: string
+              format: uri-reference
+              description: Relative URL to stream Server-Sent Events for this render job
+              example: /api/v2/gootrjberg/chromium-pdf-a-2b/job-123/events
+            artifact_url:
+              type: string
+              format: uri-reference
+              description: Relative URL to download the rendered PDF/A-2b artifact once complete
+              example: /api/v2/gootrjberg/chromium-pdf-a-2b/job-123/artifact
+    CloudEvent:
+      type: object
+      description: CloudEvents 1.0 envelope emitted over SSE for com.signet.r01.chromium_pdf_a_2b.v1
+      required:
+        - specversion
+        - type
+        - source
+        - id
+        - time
+        - subject
+        - tenant_id
+        - correlation_id
+        - status
+        - progress
+        - audit_checksum
+        - degraded_fallback_used
+      properties:
+        specversion:
+          type: string
+          const: "1.0"
+          description: CloudEvents specification version
+        type:
+          type: string
+          const: com.signet.r01.chromium_pdf_a_2b.v1
+          description: Event type identifier for R01-F01
+        source:
+          type: string
+          description: Event producer URI reference
+          example: /gootrjberg/OWN-01/R01-F01
+        id:
+          type: string
+          description: Unique event identifier
+        time:
+          type: string
+          format: date-time
+          description: UTC timestamp of the event
+        subject:
+          type: string
+          description: Render job identifier
+        tenant_id:
+          type: string
+          description: Owning tenant identifier
+        correlation_id:
+          type: string
+          description: Correlation identifier for distributed tracing
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Completion percentage for the render job
+        audit_checksum:
+          type: string
+          description: Head SHA-256 audit checksum at the time of this event
+        degraded_fallback_used:
+          type: boolean
+          description: Indicates whether degraded fallback mode was activated
+        data:
+          type: object
+          description: Optional structured transition metadata
+          additionalProperties: true
+    ErrorEnvelope:
+      type: object
+      description: Structured [SES-2] error envelope returned on failed or rejected API calls
+      required:
+        - code
+        - message
+        - retryable
+        - degraded_fallback_used
+        - correlation_id
+      properties:
+        code:
+          type: string
+          description: Machine-readable OWN-01 error code
+          enum:
+            - OWN01_VALIDATION_FAILED
+            - OWN01_UNAUTHORIZED
+            - OWN01_FORBIDDEN
+            - OWN01_NOT_FOUND
+            - OWN01_IDEMPOTENCY_CONFLICT
+            - OWN01_PROVIDER_UNAVAILABLE
+        message:
+          type: string
+          description: Actionable human-readable error message
+        retryable:
+          type: boolean
+          description: Indicates whether retrying the request may succeed
+        degraded_fallback_used:
+          type: boolean
+          description: Indicates whether a degraded fallback artifact was produced
+        correlation_id:
+          type: string
+          description: Correlation identifier for support and log lookup
+    HealthCheckDetail:
+      type: object
+      description: Per-module health check result from alexliesenfeld/health
+      required:
+        - status
+        - timestamp
+      properties:
+        status:
+          type: string
+          enum:
+            - up
+            - down
+            - unknown
+          description: Availability status of the checked module
+        timestamp:
+          type: string
+          format: date-time
+          description: UTC timestamp of the last health check evaluation
+        error:
+          type: string
+          description: Optional diagnostic error message when status is down
+    HealthResponse:
+      type: object
+      description: Health probe response returned by GET /healthz in alexliesenfeld/health format
+      required:
+        - status
+      properties:
+        status:
+          type: string
+          enum:
+            - up
+            - down
+            - unknown
+          description: Aggregated availability status across registered checks
+        details:
+          type: object
+          description: Per-module health check details keyed by module name
+          additionalProperties:
+            $ref: "#/components/schemas/HealthCheckDetail"
+          example:
+            chromium:
+              status: up
+              timestamp: "2026-01-15T12:00:00Z"
+            libreoffice:
+              status: up
+              timestamp: "2026-01-15T12:00:00Z"

@@ -121,7 +121,7 @@ func (f *conversionFailures) err(runErr error, browserGone, failOnResourceLoadin
 
 	// See https://github.com/gotenberg/gotenberg/issues/613.
 	if f.invalidHttpStatusCode != nil {
-		return fmt.Errorf("%v: %w", f.invalidHttpStatusCode, ErrInvalidHttpStatusCode)
+		return fmt.Errorf("%w: %w", f.invalidHttpStatusCode, ErrInvalidHttpStatusCode)
 	}
 
 	// See https://github.com/gotenberg/gotenberg/issues/1021.
