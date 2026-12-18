@@ -80,3 +80,12 @@ class GateTests(unittest.TestCase):
             workflow["jobs"]["test-unit"]["steps"][-1][field] = value
             with self.assertRaises(ValueError):
                 check.check_workflow(workflow)
+
+    def test_named_feature_execution(self):
+        for feature, (_, names) in check.FEATURES.items():
+            package = f"example.org/engine/core/{feature}"
+            complete = {(package, test) for test in names.split()}
+            check.require_feature_tests({package}, complete)
+            complete.pop()
+            with self.assertRaises(ValueError):
+                check.require_feature_tests({package}, complete | {(package,"TestUnrelated")})

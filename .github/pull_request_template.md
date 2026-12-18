@@ -7,7 +7,7 @@
 
 ## Acceptance evidence
 
-Use [the mandatory testing guide](https://github.com/rejoansardar23/gootrjberg/blob/main/docs/TESTING.md). Provide real output and links. Duplicate rows for all criteria. Explain each inapplicable check and every remaining gap.
+Use [the mandatory testing guide](https://github.com/rejoansardar23/gootrjberg/issues/10). Provide real output and links. Duplicate rows for all criteria. Explain each inapplicable check and every remaining gap.
 
 | Criterion or risk                                  | Expected outcome | Exact command or scenario | Observed result and evidence |
 | -------------------------------------------------- | ---------------- | ------------------------- | ---------------------------- |

@@ -31,6 +31,29 @@ def aggregate(needs):
         require(info.get("result") == "success", f"{job} did not succeed")
 
 
+# Match roadmap packages to their actual API and executable regressions.
+# A directory, coverage percentage or unrelated contract is not evidence.
+FEATURES = {
+    "chromium": ("chromium-pdf-a-2b", "TestRenderDeadlineFallback TestService_AuthRBACAndCrossTenantIDOR TestSLA_ControlOperationLatencyAndThroughput"),
+    "libreoffice": ("libreoffice-office-to-pdf", "TestMergeOrderOnCacheHit TestFallbackPDFContentAndConformance TestCrossTenantIDORIsolation TestBatchTurnaroundP95SLA"),
+    "signed": ("signed-webhook-pipelines", "TestWebhookIntermediateChecksum TestInitialSyncBeforeLiveEvents TestCrossTenantIDORAllEndpoints TestSLA_50ConcurrentWebSocketSessions"),
+    "pdf-ua": ("pdf-ua-accessibility", "TestUnverifiableSourceSpan TestHTTPService_CrossTenantIDOR TestSLA_SchemaComplianceAndLatencyBudgets"),
+    "template": ("template-merge-engine", "TestTemplateReservationRollback TestTemplateMergeAuditResult TestTemplateArtifactWriteFailureKeepsPendingState TestCrossTenantIDORIsolation TestSLALatencyBudgets"),
+    "worker": ("worker-pool-isolation", "TestQuerySortBudget TestBoundedRankingMatchesFullRanking TestFlightTicketAndTenantIsolation"),
+    "grpc": ("grpc-streaming", "TestRetryFullQueue TestEndToEndHTTPAuthIDORAndAll7Routes TestHighThroughputSchedulerSLA"),
+}
+
+
+def require_feature_tests(expected, seen):
+    for package in expected:
+        if "/core/" not in package:
+            continue
+        name = package.rsplit("/",1)[-1]
+        if name in FEATURES:
+            for test in FEATURES[name][1].split():
+                require((package,test) in seen, f"missing execution of {package}.{test}")
+
+
 def validate_unit(lines, expected):
     seen, finished = set(), set()
     for line in lines:
@@ -49,6 +72,7 @@ def validate_unit(lines, expected):
                 finished.add(pkg)
     require(seen and expected and expected <= finished, f"missing packages: {expected - finished}")
     require(expected <= {p for p,_ in seen}, "at least one test package ran zero tests")
+    require_feature_tests(expected,seen)
     print(f"Passed {len(seen)} tests and subtests in {len(finished)} packages")
 
 
@@ -171,11 +195,13 @@ def policy(base):
             require(any(Path(p).parent==package and p.endswith("_test.go") for p in changed),f"{package}: missing regression test change")
     migrations = [p for p in changed if ("/migrations/" in "/"+p or p.endswith(".sql"))]
     require(not migrations, "a database change needs a reviewed engine-specific up/down/up CI gate before merge")
+    routes = set()
     for p in sorted(Path("contracts").glob("*.y*ml")):
         doc = yaml.safe_load(p.read_text())
         require(doc.get("openapi") and doc.get("paths"), f"empty contract {p}")
         local_refs(doc)
         validate(doc)
+        routes.update(path for path,ops in doc["paths"].items() if "post" in ops)
         if str(p) in names:
             compare_api(yaml.safe_load(git("show",base+":"+str(p))),doc)
         print(f"Validated {p} with {len(doc['paths'])} routes")
@@ -183,6 +209,11 @@ def policy(base):
         if pkg.is_dir() and any(pkg.glob("*.go")):
             require(any(pkg.glob("*_test.go")), f"{pkg}: no tests")
             require(any(Path("contracts").glob("*.yaml")), f"{pkg}: contract missing")
+            if pkg.name in FEATURES:
+                route = FEATURES[pkg.name][0]
+                require("/api/v2/gootrjberg/" + route in routes, f"missing POST contract for {pkg}")
+                scenario = Path("test/integration/features") / (route.replace("-","_") + "_v2.feature")
+                require(scenario.is_file() and "cross-tenant" in scenario.read_text().lower(), f"missing isolation scenario for {pkg}")
     for name in ["docs/TESTING.md","AGENTS.md","CONTRIBUTING.md",".github/pull_request_template.md",".github/CODEOWNERS"]:
         require(Path(name).is_file(), f"missing {name}")
     workflow = yaml.load(Path(".github/workflows/continuous-integration.yml").read_text(), Loader=yaml.BaseLoader)
