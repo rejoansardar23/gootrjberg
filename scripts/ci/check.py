@@ -1,0 +1,186 @@
+"""Fail closed on missing checks, execution gaps, contract breaks and test erosion."""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+from collections import Counter, defaultdict
+
+Path = pathlib.Path
+JOBS = {"build","docker","lint","lint-prettier","test-unit","policy","security"}
+TEST = re.compile(r"(?m)^func\s+((?:Test|Fuzz|Benchmark)\w*)\s*\(")
+SCENARIO = re.compile(r"(?m)^\s*Scenario(?: Outline)?:\s*([^\n]+)")
+ASSERTION = re.compile(r"\.(?:Fatalf?|Errorf?|FailNow|Fail)\s*\(|(?:assert|require)\.\w+\(")
+SUPPRESS = re.compile(r"\.(?:Skip|SkipNow|Skipf)\s*\(|(?:^|\s)@(?:skip|ignore|wip)\b|//go:build.*\bignore\b")
+UNFINISHED = re.compile(r"(?i)panic\(\s*[\"\x60](?:not implemented|todo)|//\s*(?:todo|fixme|stub)\b|http\.StatusNotImplemented\b")
+
+
+def require(ok, msg):
+    if not ok:
+        raise ValueError(msg)
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], text=True)
+
+
+def aggregate(needs):
+    require(set(needs) == JOBS, f"required jobs differ: {sorted(needs)}")
+    for job, info in needs.items():
+        require(info.get("result") == "success", f"{job} did not succeed")
+
+
+def validate_unit(lines, expected):
+    seen, finished = set(), set()
+    for line in lines:
+        row = json.loads(line)
+        pkg, name = row.get("Package",""), row.get("Test","")
+        action = row.get("Action")
+        if action == "output":
+            print(row.get("Output",""), end="")
+        require(action != "fail", f"{pkg} {name} failed")
+        if action == "skip":
+            require(not name and pkg not in expected, f"unexpected skip: {pkg}/{name}")
+        if action == "pass":
+            if name:
+                seen.add((pkg, name))
+            else:
+                finished.add(pkg)
+    require(seen and expected and expected <= finished, f"missing packages: {expected - finished}")
+    require(expected <= {p for p,_ in seen}, "at least one test package ran zero tests")
+    print(f"Passed {len(seen)} tests and subtests in {len(finished)} packages")
+
+
+def coverage(lines, expected):
+    totals = defaultdict(int)
+    hits = defaultdict(int)
+    for line in lines:
+        if line.startswith("mode:"):
+            continue
+        location, statements, count = line.rsplit(None,2)
+        package = location.rsplit("/",1)[0]
+        totals[package] += int(statements)
+        if int(count):
+            hits[package] += int(statements)
+    for package in sorted(expected):
+        require(totals[package] > 0, f"{package} missing coverage")
+        pct = 100 * hits[package] / totals[package]
+        print(f"{package} {pct:.2f}%")
+        require(pct >= 85, f"{package} below 85% statement coverage")
+
+
+def compare_test(path, before, after):
+    if path.endswith("_test.go"):
+        require(not (Counter(TEST.findall(before)) - Counter(TEST.findall(after))), f"{path}: test removed or renamed")
+        def counts(code):
+            parts = TEST.split(code)
+            return {name: len(ASSERTION.findall(body)) for name,body in zip(parts[1::2],parts[2::2])}
+        prior = counts(before)
+        for name,n in counts(after).items():
+            require(n >= prior.get(name,0), f"{path}: fewer direct assertions in {name}")
+            if name not in prior:
+                body = TEST.split(after)
+                block = body[body.index(name)+1].rsplit("}",1)[0].strip()
+                require("{" in block and block.split("{",1)[1].strip() not in ("","return"),f"{path}: empty {name}")
+    if path.endswith(".feature"):
+        require(not (Counter(SCENARIO.findall(before)) - Counter(SCENARIO.findall(after))),f"{path}: missing scenarios")
+        require(len(re.findall(r"(?m)^\s*Then ",after)) >= len(re.findall(r"(?m)^\s*Then ",before)), f"{path}: lost expectations")
+
+
+def compare_api(old, new):
+    for path, methods in old["paths"].items():
+        require(path in new["paths"], f"removed API path {path}")
+        for verb, operation in methods.items():
+            if verb not in {"get","post","put","delete","patch","options","head","trace"}:
+                continue
+            current = new["paths"][path].get(verb)
+            require(current, f"removed {verb} {path}")
+            require(set(operation["responses"]) <= set(current["responses"]), f"removed response from {path}")
+            if operation.get("security",old.get("security")):
+                require(current.get("security",new.get("security")), f"removed security from {path}")
+    for key,schema in old.get("components",{}).get("schemas",{}).items():
+        candidate = new.get("components",{}).get("schemas",{}).get(key)
+        require(candidate is not None, f"removed schema {key}")
+        for name,prop in schema.get("properties",{}).items():
+            target = candidate.get("properties",{}).get(name)
+            require(target is not None and target.get("type")==prop.get("type"),f"removed or retyped {key}.{name}")
+
+
+def local_refs(value):
+    if isinstance(value,dict):
+        for key, item in value.items():
+            if key in {"$ref","$dynamicRef"}:
+                require(isinstance(item,str) and item.startswith("#/"),"only bundled local schema references are accepted")
+            local_refs(item)
+    elif isinstance(value,list):
+        for item in value:
+            local_refs(item)
+
+
+def policy(base):
+    import yaml
+    from openapi_spec_validator import validate
+    require(re.fullmatch("[0-9a-f]{40}",base), "expected full base SHA")
+    git("cat-file","-e",base+"^{commit}")
+    changed = git("diff","--no-renames","--name-only","-z",base,"HEAD").strip("\0").split("\0")
+    names = set(git("ls-tree","-r","--name-only","-z",base).split("\0"))
+    for path in filter(None,changed):
+        if path.startswith("vendor/"):
+            continue
+        if path.endswith((".go",".feature")):
+            old = git("show",base+":"+path) if path in names else ""
+            new = Path(path).read_text() if Path(path).is_file() else ""
+            compare_test(path,old,new)
+            for line in git("diff","--no-renames","-U0",base,"HEAD","--",path).splitlines():
+                if line.startswith("+") and not line.startswith("+++"):
+                    require(not SUPPRESS.search(line), f"{path}: new test suppression")
+                    if path.endswith(".go") and not path.endswith("_test.go"):
+                        require(not UNFINISHED.search(line), f"{path}: incomplete production code")
+        if path.startswith("contracts/") and path.endswith((".yaml",".yml",".json")) and path in names:
+            require(Path(path).is_file(),f"removed contract {path}")
+        if path.startswith("core/") and path.endswith(".go") and not path.endswith("_test.go"):
+            package = Path(path).parent
+            require(any(Path(p).parent==package and p.endswith("_test.go") for p in changed),f"{package}: missing regression test change")
+    migrations = [p for p in changed if ("/migrations/" in "/"+p or p.endswith(".sql"))]
+    require(not migrations, "a database change needs a reviewed engine-specific up/down/up CI gate before merge")
+    for p in sorted(Path("contracts").glob("*.y*ml")):
+        doc = yaml.safe_load(p.read_text())
+        require(doc.get("openapi") and doc.get("paths"), f"empty contract {p}")
+        local_refs(doc)
+        validate(doc)
+        if str(p) in names:
+            compare_api(yaml.safe_load(git("show",base+":"+str(p))),doc)
+        print(f"Validated {p} with {len(doc['paths'])} routes")
+    for pkg in Path("core").glob("*"):
+        if pkg.is_dir() and any(pkg.glob("*.go")):
+            require(any(pkg.glob("*_test.go")), f"{pkg}: no tests")
+            require(any(Path("contracts").glob("*.yaml")), f"{pkg}: contract missing")
+    for name in ["docs/TESTING.md","AGENTS.md","CONTRIBUTING.md",".github/pull_request_template.md",".github/CODEOWNERS"]:
+        require(Path(name).is_file(), f"missing {name}")
+    workflow = yaml.load(Path(".github/workflows/continuous-integration.yml").read_text(), Loader=yaml.BaseLoader)
+    jobs = workflow["jobs"]
+    require("pull_request" in workflow["on"] and "merge_group" in workflow["on"], "missing PR or queue trigger")
+    require(set(jobs["verified"]["needs"]) == JOBS, "incorrect job dependencies")
+    for name in JOBS | {"verified"}:
+        job = jobs[name]
+        require("continue-on-error" not in job, f"{name}: suppressed job failure")
+        require("if" not in job or name=="verified", f"{name}: conditional gate")
+        for step in job["steps"]:
+            require("continue-on-error" not in step and "|| true" not in step.get("run",""),f"{name}: suppressed failure")
+            if "uses" in step:
+                require(re.search("@[0-9a-f]{40}$",step["uses"]),f"{name}: unpinned action")
+    print("Source and workflow policy passed")
+
+
+if __name__ == "__main__":
+    mode = sys.argv[1]
+    if mode == "policy":
+        policy(sys.argv[2])
+    elif mode == "aggregate":
+        aggregate(json.loads(os.environ["JOB_RESULTS"]))
+    elif mode in {"unit","coverage"}:
+        packages = set(Path(sys.argv[2]).read_text().splitlines())
+        (validate_unit if mode=="unit" else coverage)(sys.stdin,packages)
+    else:
+        raise SystemExit("unknown check")

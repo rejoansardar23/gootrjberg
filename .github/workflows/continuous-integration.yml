@@ -3,103 +3,140 @@ name: Continuous Integration
 on:
   workflow_dispatch:
   push:
-    branches:
-      - main
+    branches: [main]
   pull_request:
-    branches:
-      - main
+    branches: [main]
+  merge_group:
 
 concurrency:
-  group: ${{ (github.event_name == 'pull_request' && github.event.pull_request.number) || github.ref }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 permissions:
   contents: read
 
+env:
+  BASE_SHA: ${{ github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || github.sha }}
+
 jobs:
   build:
-    if: github.repository == 'rejoansardar23/gootrjberg'
     name: Build Go packages
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 25
     steps:
-      - uses: actions/checkout@v7
-      - uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-      - run: go build ./...
+      - run: make verify-build
 
-  docker:
-    if: github.repository == 'rejoansardar23/gootrjberg'
-    name: Build and smoke test local image
+  lint:
+    name: Lint Golang codebase
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v7
-      - run: docker compose -f docker-compose.local.yml config --quiet
-      - run: docker compose -f docker-compose.local.yml up --build -d
-      - name: Check the API
-        run: curl --fail --retry 12 --retry-all-errors --retry-delay 5 --max-time 10 http://localhost:3000/health
-      - if: always()
-        run: docker compose -f docker-compose.local.yml down
-
-  lint:
-    if: github.repository == 'rejoansardar23/gootrjberg'
-    name: Lint Golang codebase
-    runs-on: ubuntu-latest
-    timeout-minutes: 55
-    steps:
-      - name: Checkout source code
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
-
-      - name: Run linters
-        run: make lint
+      - run: make lint
 
   lint-prettier:
-    if: github.repository == 'rejoansardar23/gootrjberg'
     name: Lint non-Golang codebase
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 15
     steps:
-      - name: Checkout source code
-        uses: actions/checkout@v7
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version-file: .node-version
-
-      - name: Install Dependencies
-        run: npm ci --ignore-scripts
-
-      - name: Run linters
-        run: make lint-prettier
+      - run: npm ci --ignore-scripts
+      - run: make lint-prettier
 
   test-unit:
-    if: github.repository == 'rejoansardar23/gootrjberg'
-    needs:
-      - lint
-      - lint-prettier
     name: Run unit tests
     runs-on: ubuntu-latest
-    timeout-minutes: 55
+    timeout-minutes: 40
     steps:
-      - name: Checkout source code
-        uses: actions/checkout@v7
-
-      - name: Setup Go
-        uses: actions/setup-go@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
         with:
           go-version-file: go.mod
+      - run: make verify-unit
 
-      - name: Run tests
-        run: make test-unit
+  docker:
+    name: Container integration and end-to-end
+    runs-on: ubuntu-latest
+    timeout-minutes: 115
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Install independent PDF decoder
+        run: sudo apt-get update && sudo apt-get install -y poppler-utils
+      - run: make verify-integration
 
+  policy:
+    name: Workflow and contract policy
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - name: Install contract validator
+        run: |
+          python3 -m venv "$RUNNER_TEMP/contracts"
+          "$RUNNER_TEMP/contracts/bin/python" -m pip install -r scripts/ci/requirements.txt
+          echo "$RUNNER_TEMP/contracts/bin" >> "$GITHUB_PATH"
+      - run: make verify-policy
+
+  security:
+    name: Security and dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: go.mod
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+      - run: make verify-security
+
+  verified:
+    name: Verified PR
+    if: ${{ always() }}
+    needs: [build, lint, lint-prettier, test-unit, docker, policy, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every mandatory result
+        env:
+          JOB_RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'keys == ["build","docker","lint","lint-prettier","policy","security","test-unit"] and all(.[]; .result == "success")' <<< "$JOB_RESULTS"
+
+  # Upstream-only publishing remains isolated from the read-only PR checks.
   snapshot_amd64:
     if: github.repository == 'gotenberg/gotenberg' && (github.event_name == 'pull_request')
     needs:
