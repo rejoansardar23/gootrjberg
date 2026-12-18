@@ -547,12 +547,27 @@ func (s *StateStore) Save(rec *StateRecord) error {
 
 	stored := cloneStateRecord(rec)
 	stored.PayloadJSON = redactPayloadJSON(stored.PayloadJSON)
+	old, hadRecord := s.records[stored.ID]
+	key := stateIdempotencyKey(stored.TenantID, stored.IdempotencyKey)
+	oldID, hadKey := s.idempotency[key]
 	s.records[stored.ID] = stored
 	if stored.IdempotencyKey != "" {
-		s.idempotency[stateIdempotencyKey(stored.TenantID, stored.IdempotencyKey)] = stored.ID
+		s.idempotency[key] = stored.ID
 	}
-
-	return s.persistLocked()
+	if err := s.persistLocked(); err != nil {
+		if hadRecord {
+			s.records[stored.ID] = old
+		} else {
+			delete(s.records, stored.ID)
+		}
+		if hadKey {
+			s.idempotency[key] = oldID
+		} else {
+			delete(s.idempotency, key)
+		}
+		return err
+	}
+	return nil
 }
 
 // ListByTenantAndStatus returns deep copies of records belonging to tenantID matching status (or all when status is empty).
@@ -999,6 +1014,61 @@ func (s *Service) Close(ctx context.Context) error {
 	return stopErr
 }
 
+// Check capacity only when creating a new job. A retry of an accepted key
+// must keep working even when that job occupies the last available slot.
+func (s *Service) admit(queued bool, tenant, key, digest, secret string, create func() (*StateRecord, error)) (*StateRecord, bool, error) {
+	if queued {
+		if s.scheduler == nil {
+			return nil, false, ErrQueueFull
+		}
+		s.scheduler.mu.Lock()
+		defer s.scheduler.mu.Unlock()
+	}
+	rec, replayed, err := s.store.ReserveIdempotent(tenant, key, digest, func() (*StateRecord, error) {
+		if queued {
+			if err := s.scheduler.canEnqueueLocked(); err != nil {
+				return nil, err
+			}
+		}
+		return create()
+	})
+	if err != nil || replayed {
+		return rec, replayed, err
+	}
+	if secret != "" {
+		s.webhookSecrets.Store(rec.ID, secret)
+	}
+	s.publishStatusEvent(rec)
+	if queued {
+		s.scheduler.enqueueLocked(cloneStateRecord(rec))
+	}
+	return rec, false, nil
+}
+
+func (s *Service) admitReplay(rec *StateRecord, prior string) error {
+	if s.scheduler == nil {
+		return ErrQueueFull
+	}
+	s.scheduler.mu.Lock()
+	defer s.scheduler.mu.Unlock()
+	latest, err := s.store.Get(rec.ID)
+	if err != nil {
+		return err
+	}
+	if latest.HeadChecksum != prior {
+		return ErrInvalidTransition
+	}
+	if err := s.scheduler.canEnqueueLocked(); err != nil {
+		return err
+	}
+	if err := s.store.Save(rec); err != nil {
+		return err
+	}
+	s.publishStatusEvent(rec)
+	s.scheduler.enqueueLocked(cloneStateRecord(rec))
+	return nil
+}
+
 // HandleSubmit accepts a new gRPC streaming job with idempotency, SSRF validation, and sync/async dispatch.
 func (s *Service) HandleSubmit(c *echo.Context) error {
 	tenantID, err := s.auth.Authenticate(c.Request())
@@ -1037,7 +1107,7 @@ func (s *Service) HandleSubmit(c *echo.Context) error {
 		rawPayloadJSON = string(req.Payload)
 	}
 
-	rec, replayed, err := s.store.ReserveIdempotent(tenantID, idempotencyKey, digest, func() (*StateRecord, error) {
+	rec, replayed, err := s.admit(scheduledFor != nil || req.Async, tenantID, idempotencyKey, digest, req.WebhookSecret, func() (*StateRecord, error) {
 		jobID, idErr := generateJobID()
 		if idErr != nil {
 			return nil, fmt.Errorf("generate job ID: %w", idErr)
@@ -1073,21 +1143,10 @@ func (s *Service) HandleSubmit(c *echo.Context) error {
 		return c.JSON(http.StatusOK, buildSubmitResponse(c, rec, true))
 	}
 
-	if req.WebhookSecret != "" {
-		s.webhookSecrets.Store(rec.ID, req.WebhookSecret)
-	}
 	if s.metrics != nil {
 		s.metrics.IncSubmitted(c.Request().Context())
 	}
-	s.publishStatusEvent(rec)
-
 	if scheduledFor != nil || req.Async {
-		if s.scheduler != nil {
-			if err := s.scheduler.Enqueue(cloneStateRecord(rec)); err != nil {
-				s.webhookSecrets.Delete(rec.ID)
-				return s.writeError(c, err, tenantID)
-			}
-		}
 		s.setRecordHeaders(c, rec, false)
 		return c.JSON(http.StatusAccepted, buildSubmitResponse(c, rec, false))
 	}
@@ -1330,6 +1389,7 @@ func (s *Service) HandleReplayJob(c *echo.Context) error {
 		return s.writeError(c, fmt.Errorf("%w: only dead_lettered or degraded_fallback jobs can be replayed", ErrInvalidTransition), tenantID)
 	}
 
+	prior := rec.HeadChecksum
 	now := s.now().UTC()
 	rec.LastError = ""
 	rec.FallbackUsed = false
@@ -1340,15 +1400,8 @@ func (s *Service) HandleReplayJob(c *echo.Context) error {
 	if err := TransitionState(rec, JobStatusQueued, "replayed by tenant request", now); err != nil {
 		return s.writeError(c, err, tenantID)
 	}
-	if err := s.store.Save(rec); err != nil {
+	if err := s.admitReplay(rec, prior); err != nil {
 		return s.writeError(c, err, tenantID)
-	}
-	s.publishStatusEvent(rec)
-
-	if s.scheduler != nil {
-		if err := s.scheduler.Enqueue(cloneStateRecord(rec)); err != nil {
-			return s.writeError(c, err, tenantID)
-		}
 	}
 
 	s.setRecordHeaders(c, rec, false)

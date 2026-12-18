@@ -732,41 +732,41 @@ func (s *DurableScheduler) Enqueue(rec *StateRecord) error {
 		return fmt.Errorf("%w: state record is nil", ErrValidation)
 	}
 
-	now := s.now().UTC()
-	dueAt := now
-	if rec.ScheduledFor != nil {
-		dueAt = rec.ScheduledFor.UTC()
-	}
-
 	s.mu.Lock()
+	defer s.mu.Unlock()
+	if err := s.canEnqueueLocked(); err != nil {
+		return err
+	}
+	s.enqueueLocked(rec)
+	return nil
+}
+
+// The service holds this lock through the durable write. A rejected
+// request therefore leaves neither a queue item nor an idempotency record.
+func (s *DurableScheduler) canEnqueueLocked() error {
 	if s.stopped {
-		s.mu.Unlock()
 		return fmt.Errorf("%w: scheduler is stopped", ErrInvalidTransition)
 	}
 	if len(s.pq) >= s.maxQueueDepth {
-		s.mu.Unlock()
 		return fmt.Errorf("%w: depth limit %d reached", ErrQueueFull, s.maxQueueDepth)
 	}
+	return nil
+}
 
-	s.nextSeq++
-	item := &scheduledItem{
-		record:   rec,
-		dueAt:    dueAt,
-		priority: rec.Priority,
-		seq:      s.nextSeq,
+func (s *DurableScheduler) enqueueLocked(rec *StateRecord) {
+	dueAt := s.now().UTC()
+	if rec.ScheduledFor != nil {
+		dueAt = rec.ScheduledFor.UTC()
 	}
+	s.nextSeq++
+	item := &scheduledItem{record: rec, dueAt: dueAt, priority: rec.Priority, seq: s.nextSeq}
 	heap.Push(&s.pq, item)
 	if rec.ID != "" {
 		s.byID[rec.ID] = item
 	}
-	wake := item.index == 0
-	s.mu.Unlock()
-
-	if wake {
+	if item.index == 0 {
 		s.signalCoordinator()
 	}
-
-	return nil
 }
 
 // Cancel removes a pending job by ID from the scheduler heap if it has not been dispatched yet.
