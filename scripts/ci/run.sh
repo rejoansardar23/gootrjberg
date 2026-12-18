@@ -78,6 +78,9 @@ case "${1:-}" in
     ;;
   security)
     go mod verify
+    # Module mode needs a Go package as its current directory. The full
+    # binary includes every standard module. Also inspect symbols in all packages.
+    (cd cmd/gootrjberg && go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 -scan module)
     go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
     npm audit --audit-level=high
     if [[ "$base" = "$(git rev-parse HEAD)" ]]; then

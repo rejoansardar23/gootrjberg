@@ -15,6 +15,8 @@ import (
 
 	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/models"
 	"github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
+
+	"github.com/rejoansardar23/gootrjberg/v9/pkg/summaryfont"
 )
 
 const (
@@ -369,7 +371,7 @@ func tryLithoRemediatePDFA2b(ctx context.Context, input []byte) ([]byte, error) 
 		_ = writer.Close()
 	}()
 
-	if _, err := writer.RemediatePDFA(ctx, models.PDFA2b, remediationFonts); err != nil {
+	if _, err := writer.RemediatePDFA(ctx, models.PDFA2b, summaryfont.Option()); err != nil {
 		return nil, fmt.Errorf("remediate fallback pdf to pdf/a-2b: %w", err)
 	}
 
