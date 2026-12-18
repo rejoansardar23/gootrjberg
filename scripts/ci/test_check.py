@@ -71,3 +71,12 @@ class GateTests(unittest.TestCase):
         check.local_refs({"schema":{"$ref":"#/components/schemas/Job"}})
         with self.assertRaises(ValueError):
             check.local_refs({"schema":{"$ref":"https://example.invalid/schema"}})
+
+    def test_workflow_bypass(self):
+        path = pathlib.Path(".github/workflows/continuous-integration.yml")
+        for field, value in [("if","false"), ("continue-on-error","true"), ("run","echo skipped")]:
+            workflow = yaml.load(path.read_text(), Loader=yaml.BaseLoader)
+            check.check_workflow(workflow)
+            workflow["jobs"]["test-unit"]["steps"][-1][field] = value
+            with self.assertRaises(ValueError):
+                check.check_workflow(workflow)

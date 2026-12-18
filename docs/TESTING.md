@@ -1,6 +1,6 @@
 # Mandatory Feature Implementation, Testing, Verification & Pull Request Standards
 
-This file is the authoritative verification policy for gootrjberg. It applies to people and automated contributors. The GitHub issue mirrors this guide. Update both in the same change. AGENTS.md points to CONTRIBUTING.md. The PR template collects evidence. The workflow enforces the checks it can measure. A passing workflow alone cannot establish functional completeness.
+This file is the authoritative verification policy for gootrjberg. It applies to people and automated contributors. [Issue #10](https://github.com/rejoansardar23/gootrjberg/issues/10) mirrors this guide. Update both in the same change. AGENTS.md points to CONTRIBUTING.md. The PR template collects evidence. The workflow enforces the checks it can measure. A passing workflow alone cannot establish functional completeness.
 
 ## Before touching code
 
@@ -47,7 +47,7 @@ make verify-unit
 make verify-integration
 ```
 
-Use a clean, committed candidate. The policy compares the base with HEAD. Re-run after committing pending changes. The build includes native compilation, vet and a Linux arm64 cross-build. The unit target runs every Go test with race detection, rejects unexpected skips, then measures feature coverage separately. The integration target validates Compose, builds the local full image, checks health, downloads a real two-document merge, verifies both pages with Poppler, runs strict Godog scenarios and the release corpus. A failed first attempt is a failure in strict mode. Never use production credentials or a production database for tests.
+Use a clean, committed candidate. The policy compares the base with HEAD. Re-run after committing pending changes. The build includes native compilation, vet and a Linux arm64 cross-build. The unit target runs every Go test with race detection, rejects unexpected skips and measures feature coverage separately. It exercises registered feature fuzz targets, 100 queries on the 10-million-document index, spill cleanup and a full minute of dispatch when those packages exist. Allow enough memory for the shared index. The policy tests compile real passing and broken temporary Go fixtures and check their verdicts against the workflow. The integration target validates Compose, builds the local full image, checks health, downloads a real two-document merge, verifies both pages with Poppler, runs strict Godog scenarios and the release corpus. A failed first attempt is a failure in strict mode. Never use production credentials or a production database for tests.
 
 For diagnosis, run `make test-unit`, `go test -count=1 -race ./core/chromium` when present, or the relevant package. Build before running selected integration tags. The following shorter commands are useful during implementation. The full gates still apply.
 

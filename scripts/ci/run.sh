@@ -12,12 +12,34 @@ case "${1:-}" in
     fi
     test -x "$CHROMIUM_BIN_PATH"
     go list -f '{{if or .TestGoFiles .XTestGoFiles}}{{.ImportPath}}{{end}}' ./... > "$tmp/expected"
-    go test -count=1 -race -json ./... | python3 scripts/ci/check.py unit "$tmp/expected"
+    go test -count=1 -p=2 -race -json ./... | python3 scripts/ci/check.py unit "$tmp/expected"
     if [[ -d core ]]; then
       go list ./core/... > "$tmp/packages"
       test -s "$tmp/packages"
-      go test -count=1 -coverprofile="$tmp/unit.cover" ./core/...
+      go test -count=1 -p=2 -coverprofile="$tmp/unit.cover" ./core/...
       python3 scripts/ci/check.py coverage "$tmp/packages" < "$tmp/unit.cover"
+      # Time the real large-index and sustained-dispatch benchmarks without race instrumentation.
+      benchmark() {
+        local package=$1 name=$2 reps=$3
+        go test -count=1 -timeout=10m -run '^$' -bench "^$name$" -benchtime="${reps}x" "$package" | tee "$tmp/bench"
+        grep -Eq "^$name(-[0-9]+)?[[:space:]]+$reps[[:space:]]+" "$tmp/bench"
+      }
+      if [[ -d core/worker ]]; then
+        benchmark ./core/worker BenchmarkComplexQuery10M 100
+        benchmark ./core/worker BenchmarkSpillToDisk512MiBCeiling 10
+      fi
+      if [[ -d core/grpc ]]; then
+        benchmark ./core/grpc BenchmarkSustainedSchedulerMinute 1
+      fi
+      # Exercise each available Go fuzz target beyond its seed corpus.
+      while read -r pkg; do
+        go test -list '^Fuzz' "$pkg" > "$tmp/targets"
+        while read -r target; do
+          if [[ $target =~ ^Fuzz[A-Za-z0-9_]+$ ]]; then
+            go test -run '^$' -fuzz "^$target$" -fuzztime=5s -parallel=2 "$pkg"
+          fi
+        done < "$tmp/targets"
+      done < "$tmp/packages"
     fi
     ;;
   integration)
@@ -56,7 +78,7 @@ case "${1:-}" in
     ;;
   security)
     go mod verify
-    go run golang.org/x/vuln/cmd/govulncheck@v1.1.4 ./...
+    go run golang.org/x/vuln/cmd/govulncheck@v1.10.0 ./...
     npm audit --audit-level=high
     if [[ "$base" = "$(git rev-parse HEAD)" ]]; then
       go run github.com/zricethezav/gitleaks/v8@v8.24.2 dir --redact --no-banner .

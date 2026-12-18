@@ -118,6 +118,33 @@ def local_refs(value):
             local_refs(item)
 
 
+def check_workflow(workflow):
+    jobs = workflow["jobs"]
+    triggers = workflow["on"]
+    require("pull_request" in triggers and "merge_group" in triggers, "missing PR or queue trigger")
+    trigger = triggers["pull_request"] or {}
+    require(trigger.get("branches",["main"]) == ["main"] and
+            not (set(trigger) & {"paths","paths-ignore","branches-ignore","types"}), "restricted PR trigger")
+    require(set(jobs["verified"]["needs"]) == JOBS, "incorrect job dependencies")
+    require("always()" in jobs["verified"].get("if",""), "aggregate must run on failure")
+    commands = {
+        "test-unit":"make verify-unit","build":"make verify-build","docker":"make verify-integration",
+        "policy":"make verify-policy","security":"make verify-security","lint":"make lint",
+        "lint-prettier":"make lint-prettier",
+    }
+    for name in JOBS | {"verified"}:
+        job = jobs[name]
+        require("continue-on-error" not in job, f"{name}: suppressed job failure")
+        require("if" not in job or name=="verified", f"{name}: conditional gate")
+        if name in commands:
+            require(any(step.get("run","").strip()==commands[name] for step in job["steps"]), f"{name}: missing command")
+        for step in job["steps"]:
+            require("if" not in step, f"{name}: conditional step")
+            require("continue-on-error" not in step and "|| true" not in step.get("run",""),f"{name}: suppressed failure")
+            if "uses" in step:
+                require(re.search("@[0-9a-f]{40}$",step["uses"]),f"{name}: unpinned action")
+
+
 def policy(base):
     import yaml
     from openapi_spec_validator import validate
@@ -159,17 +186,7 @@ def policy(base):
     for name in ["docs/TESTING.md","AGENTS.md","CONTRIBUTING.md",".github/pull_request_template.md",".github/CODEOWNERS"]:
         require(Path(name).is_file(), f"missing {name}")
     workflow = yaml.load(Path(".github/workflows/continuous-integration.yml").read_text(), Loader=yaml.BaseLoader)
-    jobs = workflow["jobs"]
-    require("pull_request" in workflow["on"] and "merge_group" in workflow["on"], "missing PR or queue trigger")
-    require(set(jobs["verified"]["needs"]) == JOBS, "incorrect job dependencies")
-    for name in JOBS | {"verified"}:
-        job = jobs[name]
-        require("continue-on-error" not in job, f"{name}: suppressed job failure")
-        require("if" not in job or name=="verified", f"{name}: conditional gate")
-        for step in job["steps"]:
-            require("continue-on-error" not in step and "|| true" not in step.get("run",""),f"{name}: suppressed failure")
-            if "uses" in step:
-                require(re.search("@[0-9a-f]{40}$",step["uses"]),f"{name}: unpinned action")
+    check_workflow(workflow)
     print("Source and workflow policy passed")
 
 
