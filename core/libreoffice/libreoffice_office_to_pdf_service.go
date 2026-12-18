@@ -1428,7 +1428,7 @@ func (s *Service) reserveJob(tenantID, idemKey, corrID string, req *ConvertReque
 		return nil, false, fmt.Errorf("marshal payload summary: %w", err)
 	}
 
-	contentDigest, err := ComputeContentDigest(req)
+	contentDigest, err := computeContentDigest(req, true)
 	if err != nil {
 		return nil, false, err
 	}

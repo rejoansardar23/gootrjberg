@@ -86,6 +86,7 @@ type canonicalDocumentDigest struct {
 }
 
 type canonicalRequestDigest struct {
+	Ordered       bool                      `json:"ordered,omitempty"`
 	SchemaVersion string                    `json:"schema_version"`
 	Options       ConvertOptions            `json:"options"`
 	Merge         bool                      `json:"merge"`
@@ -273,8 +274,15 @@ func VerifyAuditChain(rec *StateRecord) error {
 }
 
 // ComputeContentDigest computes a deterministic SHA-256 digest over canonical
-// conversion options, sorted document names, and decoded document hashes.
+// conversion options and decoded content. Explicit merges preserve input order.
 func ComputeContentDigest(req *ConvertRequest) (string, error) {
+	return computeContentDigest(req, req != nil && req.Merge)
+}
+
+// The artifact endpoint emits one PDF even for legacy batches without the
+// merge flag. Keep their cache identities ordered too, while preserving the
+// public unordered digest for callers comparing non-merge document sets.
+func computeContentDigest(req *ConvertRequest, ordered bool) (string, error) {
 	if req == nil {
 		return "", fmt.Errorf("request is nil: %w", ErrInvalidSchema)
 	}
@@ -318,17 +326,20 @@ func ComputeContentDigest(req *ConvertRequest) (string, error) {
 		})
 	}
 
-	sort.Slice(docs, func(i, j int) bool {
-		if docs[i].Filename != docs[j].Filename {
-			return docs[i].Filename < docs[j].Filename
-		}
-		if docs[i].ContentType != docs[j].ContentType {
-			return docs[i].ContentType < docs[j].ContentType
-		}
-		return docs[i].SHA256 < docs[j].SHA256
-	})
+	if !ordered {
+		sort.Slice(docs, func(i, j int) bool {
+			if docs[i].Filename != docs[j].Filename {
+				return docs[i].Filename < docs[j].Filename
+			}
+			if docs[i].ContentType != docs[j].ContentType {
+				return docs[i].ContentType < docs[j].ContentType
+			}
+			return docs[i].SHA256 < docs[j].SHA256
+		})
 
+	}
 	payload, err := json.Marshal(canonicalRequestDigest{
+		Ordered:       ordered,
 		SchemaVersion: schemaVersion,
 		Options:       opts,
 		Merge:         req.Merge,
