@@ -514,6 +514,10 @@ func NewResilientAdapter(backend RenderBackend, logger *slog.Logger, cfg Resilie
 		logger = slog.New(slog.DiscardHandler)
 	}
 
+	if cfg.EnableFallback {
+		fallbackResources()
+	}
+
 	return &ResilientAdapter{
 		backend:         backend,
 		logger:          logger,

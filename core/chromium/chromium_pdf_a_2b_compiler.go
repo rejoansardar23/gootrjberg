@@ -266,6 +266,14 @@ func VerifyAuditChain(rec *StateRecord) error {
 	return nil
 }
 
+var fallbackResources = summaryfont.Prepare(func(ctx context.Context, alphabet string) []byte {
+	data, err := tryLithoRemediatePDFA2b(ctx, buildDeterministicBaselinePDFA2b(nil, alphabet))
+	if err != nil {
+		return nil
+	}
+	return data
+})
+
 // GenerateDeterministicFallbackPDFA2b builds a deterministic, valid PDF/A-2b
 // summary document without launching a browser. Never return the unremediated draft.
 func GenerateDeterministicFallbackPDFA2b(ctx context.Context, req *RenderRequest, jobID string) ([]byte, error) {
@@ -273,6 +281,9 @@ func GenerateDeterministicFallbackPDFA2b(ctx context.Context, req *RenderRequest
 		return nil, fmt.Errorf("fallback pdf/a-2b generation canceled: %w", err)
 	}
 
+	if resources := fallbackResources(); resources != nil {
+		return validatedPDFA2b(ctx, buildSummary(req, jobID, resources))
+	}
 	basePDF := buildDeterministicBaselinePDFA2b(req, jobID)
 
 	return tryLithoRemediatePDFA2b(ctx, basePDF)
@@ -406,6 +417,10 @@ func validatedPDFA2b(ctx context.Context, data []byte) ([]byte, error) {
 }
 
 func buildDeterministicBaselinePDFA2b(req *RenderRequest, jobID string) []byte {
+	return buildSummary(req, jobID, nil)
+}
+
+func buildSummary(req *RenderRequest, jobID string, resources *summaryfont.Resources) []byte {
 	widthPt := defaultPageWidthPt
 	heightPt := defaultPageHeightPt
 	sourceSummary := "source: unknown"
@@ -452,7 +467,15 @@ func buildDeterministicBaselinePDFA2b(req *RenderRequest, jobID string) []byte {
 	}
 
 	var streamBuf bytes.Buffer
-	streamBuf.WriteString("BT\n/F1 12 Tf\n54 738 Td\n18 TL\n")
+	// Place all five lines inside the requested media box. A fixed Letter
+	// baseline would put the whole summary above a landscape page.
+	longest := 1
+	for _, line := range lines {
+		longest = max(longest, len(line))
+	}
+	margin := min(54.0, widthPt/16, heightPt/10)
+	size := min(12.0, (widthPt-2*margin)/float64(longest), (heightPt-2*margin)/(1.5*float64(len(lines))))
+	fmt.Fprintf(&streamBuf, "BT\n/F1 %.6f Tf\n%.6f %.6f Td\n%.6f TL\n", size, margin, heightPt-margin-size, 1.5*size)
 	for i, line := range lines {
 		if i > 0 {
 			streamBuf.WriteString("T*\n")
@@ -466,6 +489,9 @@ func buildDeterministicBaselinePDFA2b(req *RenderRequest, jobID string) []byte {
 
 	xmpBytes := buildDeterministicXMP(jobID, profile)
 	docIDHex := computeDeterministicDocID(jobID, sourceSummary, profile)
+	if resources != nil {
+		return resources.Render(contentBytes, xmpBytes, widthPt, heightPt, docIDHex)
+	}
 
 	objects := []string{
 		"1 0 obj\n<< /Type /Catalog /Pages 2 0 R /MarkInfo << /Marked true >> /Metadata 6 0 R /OutputIntents [ 7 0 R ] >>\nendobj\n",

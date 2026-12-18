@@ -348,6 +348,18 @@ func idempotencyCompositeKey(tenantID, key string) string {
 	return tenantID + "\x00" + key
 }
 
+// exactReplay returns only previously accepted bytes for this tenant and key.
+// Alternate JSON encodings still go through canonicalization and reserve.
+func (s *StateStore) exactReplay(tenant, key string, digest [sha256.Size]byte) *StateRecord {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	rec := s.records[s.idempotencyIndex[idempotencyCompositeKey(tenant, key)]]
+	if rec == nil || rec.TenantID != tenant || rec.IdempotencyKey != key || rec.wireDigest != digest || digest == [sha256.Size]byte{} {
+		return nil
+	}
+	return cloneStateRecord(rec)
+}
+
 // Reserve atomically registers rec under its (tenant_id, idempotency_key) pair.
 // When the key already exists with a matching payload digest, Reserve returns the
 // existing record with replayed=true. When the payload digest differs, Reserve returns
@@ -999,6 +1011,14 @@ func (s *Service) HandleCreate(c *echo.Context) error {
 		return writeErrorEnvelope(c, http.StatusBadRequest, ErrorCodeValidationFailed, err.Error(), false, corrID)
 	}
 
+	digest := sha256.Sum256(rawBody)
+	if retry := s.store.exactReplay(authCtx.TenantID, idemKey, digest); retry != nil {
+		<-s.ingress
+		reading = false
+		setRecordHeaders(c, retry, true)
+		return s.writeJobResponse(c, retry, corrID, wantsSSE(c.Request()))
+	}
+
 	var req RenderRequest
 	if err := decodeRequest(rawBody, &req); err != nil {
 		return writeErrorEnvelope(c, http.StatusBadRequest, ErrorCodeValidationFailed, fmt.Sprintf("invalid JSON payload: %v", err), false, corrID)
@@ -1029,6 +1049,7 @@ func (s *Service) HandleCreate(c *echo.Context) error {
 	now := time.Now().UTC()
 
 	rec := &StateRecord{
+		wireDigest:     digest,
 		ID:             uuid.NewString(),
 		TenantID:       authCtx.TenantID,
 		IdempotencyKey: idemKey,
@@ -1067,23 +1088,8 @@ func (s *Service) HandleCreate(c *echo.Context) error {
 	if async && !replayed {
 		s.launchAsyncJob(c.Request().Context(), stored, &req, plan, corrID)
 	}
-	if stream {
-		return s.streamJobEvents(c, stored)
-	}
 	if replayed || async {
-		if stored.Status == StatusFailed {
-			if stored.Error != nil {
-				return c.JSON(http.StatusServiceUnavailable, *stored.Error)
-			}
-			return writeErrorEnvelope(c, http.StatusServiceUnavailable, ErrorCodeProviderUnavailable, "chromium PDF/A-2b backend unavailable", true, corrID)
-		}
-		if !isTerminalStatus(stored.Status) {
-			root, _ := c.Get("rootPath").(string)
-			location := strings.TrimSuffix(root, "/") + RouteBasePath + "/" + stored.ID
-			c.Response().Header().Set("Location", location)
-			return c.JSON(http.StatusAccepted, AsyncCreateResponse{StateRecord: stored, EventsURL: location + "/events", ArtifactURL: location + "/artifact"})
-		}
-		return c.JSON(http.StatusOK, stored)
+		return s.writeJobResponse(c, stored, corrID, stream)
 	}
 	defer func() { <-s.sem }()
 
@@ -1105,6 +1111,26 @@ func (s *Service) HandleCreate(c *echo.Context) error {
 
 	setRecordHeaders(c, finalRec, false)
 	return c.JSON(http.StatusOK, finalRec)
+}
+
+func (s *Service) writeJobResponse(c *echo.Context, stored *StateRecord, corrID string, stream bool) error {
+	if stream {
+		return s.streamJobEvents(c, stored)
+	}
+
+	if stored.Status == StatusFailed {
+		if stored.Error != nil {
+			return c.JSON(http.StatusServiceUnavailable, *stored.Error)
+		}
+		return writeErrorEnvelope(c, http.StatusServiceUnavailable, ErrorCodeProviderUnavailable, "chromium PDF/A-2b backend unavailable", true, corrID)
+	}
+	if !isTerminalStatus(stored.Status) {
+		root, _ := c.Get("rootPath").(string)
+		location := strings.TrimSuffix(root, "/") + RouteBasePath + "/" + stored.ID
+		c.Response().Header().Set("Location", location)
+		return c.JSON(http.StatusAccepted, AsyncCreateResponse{StateRecord: stored, EventsURL: location + "/events", ArtifactURL: location + "/artifact"})
+	}
+	return c.JSON(http.StatusOK, stored)
 }
 
 func (s *Service) writeLaunchError(c *echo.Context, corrID string, err error) error {
