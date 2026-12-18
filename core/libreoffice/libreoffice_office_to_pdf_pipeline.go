@@ -780,8 +780,18 @@ func GenerateDeterministicFallbackPDF(ctx context.Context, req *ConvertRequest, 
 	return nil, fmt.Errorf("cannot remediate fallback PDF/A-2b for job %q", jobID)
 }
 
-// Reuse Litho's concurrency-safe font index across conversions.
-var fallbackFonts = litho.WithSystemFonts()
+// The summary uses only Helvetica. Prefer the metric-compatible family
+// installed in our images before scanning every system font on a cold start.
+// Keep the system provider for hosts with other font layouts.
+var (
+	summaryFonts = func() litho.RemediateOption {
+		if _, err := os.Stat("/usr/share/fonts/truetype/liberation2/LiberationSans-Regular.ttf"); err == nil {
+			return litho.WithFontFiles(os.DirFS("/usr/share/fonts/truetype/liberation2"))
+		}
+		return litho.WithFontFiles(os.DirFS("/usr/share/fonts/truetype/liberation"))
+	}()
+	fallbackFonts = litho.WithSystemFonts()
+)
 
 func tryRemediatePDFA2b(ctx context.Context, baseline, docID []byte) ([]byte, bool) {
 	r, err := litho.Open(ctx, bytes.NewReader(baseline), int64(len(baseline)))
@@ -797,7 +807,7 @@ func tryRemediatePDFA2b(ctx context.Context, baseline, docID []byte) ([]byte, bo
 		_ = w.Close()
 	}()
 
-	if _, err := w.RemediatePDFA(ctx, models.PDFA2b, fallbackFonts, litho.WithDocumentID(docID)); err != nil {
+	if _, err := w.RemediatePDFA(ctx, models.PDFA2b, summaryFonts, fallbackFonts, litho.WithDocumentID(docID)); err != nil {
 		return nil, false
 	}
 
