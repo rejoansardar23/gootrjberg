@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 	"time"
 
 	"github.com/moby/moby/api/types/container"
@@ -67,7 +68,11 @@ func gotenbergImage() string {
 		tag += "-" + GotenbergVariant
 	}
 
-	return fmt.Sprintf("gotenberg/%s:%s", GotenbergDockerRepository, tag)
+	repository := GotenbergDockerRepository
+	if !strings.Contains(repository, "/") {
+		repository = "gotenberg/" + repository
+	}
+	return fmt.Sprintf("%s:%s", repository, tag)
 }
 
 type noopLogger struct{}

@@ -1,0 +1,22 @@
+meta {
+  name: Get Signed Webhook Pipeline v2
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/signed-webhook-pipelines/{{pipelineId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  ~X-Tenant-Role: render:read
+}
+
+docs {
+  Retrieves the current StateRecord for a Signed Webhook Pipeline v2 by pipeline ID.
+  Enable X-Tenant-Role (render:read) when testing role-based access control.
+}

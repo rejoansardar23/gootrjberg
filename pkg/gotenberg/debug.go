@@ -49,7 +49,9 @@ func BuildDebug(ctx *Context) {
 	sort.Sort(AlphanumericSort(debug.Modules))
 
 	ctx.ParsedFlags().VisitAll(func(f *flag.Flag) {
-		debug.Flags[f.Name] = f.Value.String()
+		if _, sensitive := f.Annotations["sensitive"]; !sensitive {
+			debug.Flags[f.Name] = f.Value.String()
+		}
 	})
 }
 

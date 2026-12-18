@@ -1,0 +1,863 @@
+openapi: 3.1.0
+info:
+  title: Gootrjberg Signed Webhook Pipelines API (OWN-01)
+  version: 2026-01-v2
+  summary: Signed Webhook Pipelines v2 HTTP and WebSocket contract (contracts.pdf.render.http.v1)
+  description: >
+    Authoritative OpenAPI 3.1.0 contract for OWN-01 (contracts.pdf.render.http.v1,
+    Feature R01-F03: Signed Webhook Pipelines v2). Covers idempotent pipeline
+    submission, tenant-scoped state inspection, Lamport-ordered compacted
+    snapshots and delta catch-up, RFC 6455 binary WebSocket CloudEvents
+    streaming, and HMAC-SHA256 outbound delivery verification.
+  x-owner-id: OWN-01
+  x-contract-name: contracts.pdf.render.http.v1
+  x-feature-id: R01-F03
+  x-cloudevent-type: com.signet.r01.signed_webhook_pipelines.v1
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+security:
+  - bearerAuth: []
+tags:
+  - name: SignedWebhookPipelines
+    description: Signed webhook pipeline lifecycle, snapshots, deltas, and real-time binary streaming.
+
+paths:
+  /api/v2/gootrjberg/signed-webhook-pipelines:
+    post:
+      operationId: submitSignedWebhookPipeline
+      summary: Submit a signed webhook pipeline
+      description: >
+        Creates and dispatches a signed webhook pipeline for the authenticated
+        tenant. Requires Idempotency-Key. Replaying an identical request with
+        the same Idempotency-Key returns 200 OK with X-Idempotency-Replayed: true.
+        Reusing the key with a different payload returns 409 Conflict.
+      tags:
+        - SignedWebhookPipelines
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/TenantRoleWrite"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PipelineRequest"
+      responses:
+        "200":
+          description: Idempotent replay or synchronous completion of a signed webhook pipeline.
+          headers:
+            X-Idempotency-Replayed:
+              description: Set to "true" when the response was served from an existing idempotent record.
+              required: false
+              schema:
+                type: string
+                const: "true"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineSubmitResponse"
+        "202":
+          description: Pipeline accepted for asynchronous signed webhook delivery and state tracking.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PipelineSubmitResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "500":
+          $ref: "#/components/responses/InternalServerError"
+        "502":
+          $ref: "#/components/responses/BadGateway"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/signed-webhook-pipelines/{id}:
+    get:
+      operationId: getSignedWebhookPipeline
+      summary: Get a signed webhook pipeline record
+      description: Returns the authoritative StateRecord for a tenant-owned pipeline.
+      tags:
+        - SignedWebhookPipelines
+      parameters:
+        - $ref: "#/components/parameters/PipelineID"
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/TenantRoleRead"
+      responses:
+        "200":
+          description: Authoritative pipeline state record.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v2/gootrjberg/signed-webhook-pipelines/{id}/snapshot:
+    get:
+      operationId: getSignedWebhookPipelineSnapshot
+      summary: Get compacted snapshot and catch-up deltas
+      description: >
+        Returns the compacted snapshot alongside causal StateDelta entries
+        recorded after since_lamport for fast client convergence.
+      tags:
+        - SignedWebhookPipelines
+      parameters:
+        - $ref: "#/components/parameters/PipelineID"
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/TenantRoleRead"
+        - $ref: "#/components/parameters/SinceLamport"
+      responses:
+        "200":
+          description: Compacted snapshot and catch-up delta set.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SnapshotResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v2/gootrjberg/signed-webhook-pipelines/{id}/deltas:
+    get:
+      operationId: getSignedWebhookPipelineDeltas
+      summary: Get ordered state deltas since a Lamport clock
+      description: Returns ordered StateDelta records with lamport strictly greater than since_lamport.
+      tags:
+        - SignedWebhookPipelines
+      parameters:
+        - $ref: "#/components/parameters/PipelineID"
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/TenantRoleRead"
+        - $ref: "#/components/parameters/SinceLamport"
+      responses:
+        "200":
+          description: Ordered list of pipeline state deltas.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DeltasResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v2/gootrjberg/signed-webhook-pipelines/{id}/ws:
+    get:
+      operationId: streamSignedWebhookPipelineWS
+      summary: Stream pipeline CloudEvents over binary WebSocket
+      description: >
+        Upgrades the connection via RFC 6455 to stream binary WebSocket frames
+        containing JSON-encoded WSMessage envelopes and CloudEvents of type
+        com.signet.r01.signed_webhook_pipelines.v1. Supports since_lamport for
+        reconnect catch-up.
+      tags:
+        - SignedWebhookPipelines
+      parameters:
+        - $ref: "#/components/parameters/PipelineID"
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/TenantRoleRead"
+        - $ref: "#/components/parameters/SinceLamport"
+        - name: Upgrade
+          in: header
+          required: true
+          schema:
+            type: string
+            const: websocket
+        - name: Connection
+          in: header
+          required: true
+          schema:
+            type: string
+            example: Upgrade
+        - name: Sec-WebSocket-Key
+          in: header
+          required: true
+          schema:
+            type: string
+        - name: Sec-WebSocket-Version
+          in: header
+          required: true
+          schema:
+            type: string
+            const: "13"
+      responses:
+        "101":
+          description: >
+            Switching Protocols to RFC 6455 binary WebSocket frames carrying
+            WSMessage envelopes with CloudEvent type com.signet.r01.signed_webhook_pipelines.v1.
+          headers:
+            Upgrade:
+              schema:
+                type: string
+                const: websocket
+            Connection:
+              schema:
+                type: string
+                const: Upgrade
+            Sec-WebSocket-Accept:
+              schema:
+                type: string
+          content:
+            application/octet-stream:
+              schema:
+                $ref: "#/components/schemas/WSMessage"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Caller-supplied idempotency token (max 128 safe ASCII characters).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    TenantID:
+      name: X-Tenant-ID
+      in: header
+      required: true
+      description: Tenant identifier scoping pipeline ownership and isolation.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    TenantRoleWrite:
+      name: X-Tenant-Role
+      in: header
+      required: false
+      description: Optional RBAC role header for write operations (render:write).
+      schema:
+        type: string
+        example: render:write
+    TenantRoleRead:
+      name: X-Tenant-Role
+      in: header
+      required: false
+      description: Optional RBAC role header for read operations (render:read).
+      schema:
+        type: string
+        example: render:read
+    PipelineID:
+      name: id
+      in: path
+      required: true
+      description: Unique signed webhook pipeline identifier.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    SinceLamport:
+      name: since_lamport
+      in: query
+      required: false
+      description: Exclusive lower-bound Lamport clock for incremental delta catch-up.
+      schema:
+        type: integer
+        format: uint64
+        minimum: 0
+        default: 0
+
+  responses:
+    BadRequest:
+      description: Malformed request syntax, missing required headers, or invalid query parameters.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Unauthorized:
+      description: Missing or invalid bearer token or tenant authentication context.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Forbidden:
+      description: Caller lacks required tenant permissions or webhook destination was blocked by policy.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: Requested signed webhook pipeline was not found for the tenant.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Conflict:
+      description: Idempotency-Key was previously used with a different request payload.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    PayloadTooLarge:
+      description: Request body exceeds the 4 MiB payload limit.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    UnprocessableEntity:
+      description: Request payload failed semantic validation or SSRF policy verification.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    TooManyRequests:
+      description: Pipeline concurrency or backpressure limit reached.
+      headers:
+        Retry-After:
+          description: Suggested delay in seconds before retrying.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    InternalServerError:
+      description: Unexpected internal persistence or state transition error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    BadGateway:
+      description: Downstream signed webhook delivery failed with a non-retryable upstream error.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ServiceUnavailable:
+      description: Downstream delivery circuit breaker open or service temporarily unavailable.
+      headers:
+        Retry-After:
+          description: Suggested delay in seconds before retrying.
+          required: true
+          schema:
+            type: integer
+            minimum: 1
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    PipelineStatus:
+      type: string
+      enum:
+        - pending
+        - validated
+        - delivering
+        - reconciling
+        - delivered
+        - degraded_fallback
+        - failed
+
+    VectorClock:
+      type: object
+      description: Logical vector clock mapping node identifiers to monotonic uint64 counters.
+      additionalProperties:
+        type: integer
+        format: uint64
+        minimum: 0
+
+    ErrorEnvelope:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+        - degraded_fallback_used
+      properties:
+        code:
+          type: string
+          examples:
+            - OWN01_VALIDATION_FAILED
+            - OWN01_UNAUTHORIZED
+            - OWN01_FORBIDDEN
+            - OWN01_NOT_FOUND
+            - OWN01_IDEMPOTENCY_CONFLICT
+            - OWN01_BACKPRESSURE_LIMIT
+            - OWN01_SSRF_BLOCKED
+            - OWN01_PROVIDER_UNAVAILABLE
+        message:
+          type: string
+        retryable:
+          type: boolean
+        degraded_fallback_used:
+          type: boolean
+        correlation_id:
+          type: string
+
+    PipelineRequest:
+      type: object
+      required:
+        - webhook_url
+        - event_payload
+      properties:
+        schema_version:
+          type: string
+          default: 2026-01-v2
+        webhook_url:
+          type: string
+          format: uri
+          maxLength: 2048
+        method:
+          type: string
+          enum:
+            - POST
+            - PUT
+            - PATCH
+          default: POST
+        key_id:
+          type: string
+          maxLength: 128
+        event_payload:
+          description: Arbitrary valid JSON payload to sign and deliver.
+        extra_headers:
+          type: object
+          maxProperties: 16
+          additionalProperties:
+            type: string
+            maxLength: 1024
+        async:
+          type: boolean
+          default: false
+        node_id:
+          type: string
+          maxLength: 128
+          default: coordinator
+        metadata:
+          type: object
+          maxProperties: 32
+          additionalProperties:
+            type: string
+            maxLength: 512
+
+    StateDelta:
+      type: object
+      required:
+        - sequence
+        - lamport
+        - node_id
+        - vector_clock
+        - from
+        - to
+        - detail
+        - timestamp
+        - checksum
+      properties:
+        sequence:
+          type: integer
+          format: uint64
+          minimum: 0
+        lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        node_id:
+          type: string
+        vector_clock:
+          $ref: "#/components/schemas/VectorClock"
+        from:
+          $ref: "#/components/schemas/PipelineStatus"
+        to:
+          $ref: "#/components/schemas/PipelineStatus"
+        detail:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        checksum:
+          type: string
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+
+    CompactedSnapshot:
+      type: object
+      required:
+        - pipeline_id
+        - tenant_id
+        - version
+        - lamport
+        - vector_clock
+        - status
+        - compacted_count
+        - snapshot_sha256
+        - created_at
+        - updated_at
+      properties:
+        pipeline_id:
+          type: string
+        tenant_id:
+          type: string
+        version:
+          type: integer
+          format: uint64
+          minimum: 0
+        lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        vector_clock:
+          $ref: "#/components/schemas/VectorClock"
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        compacted_count:
+          type: integer
+          minimum: 0
+        snapshot_sha256:
+          type: string
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    OfflineReceipt:
+      type: object
+      required:
+        - receipt_id
+        - pipeline_id
+        - tenant_id
+        - target_host
+        - payload_sha256
+        - key_id
+        - signature
+        - timestamp
+        - lamport
+        - queued_at
+        - reason
+      properties:
+        receipt_id:
+          type: string
+        pipeline_id:
+          type: string
+        tenant_id:
+          type: string
+        target_host:
+          type: string
+        payload_sha256:
+          type: string
+        key_id:
+          type: string
+        signature:
+          type: string
+        timestamp:
+          type: integer
+          format: int64
+        lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        queued_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+
+    StateRecord:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - idempotency_key
+        - status
+        - webhook_url_redacted
+        - method
+        - key_id
+        - payload_json
+        - payload_sha256
+        - audit_checksum
+        - prev_checksum
+        - lamport
+        - vector_clock
+        - step_count
+        - degraded_fallback_used
+        - correlation_id
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+        idempotency_key:
+          type: string
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        delivery_binding:
+          type: string
+          pattern: "^[a-f0-9]{64}$"
+          description: Opaque routing MAC for replay checks. A different URL query, header value or key conflicts. Legacy records without a binding cannot establish routing equivalence and return 409 on HTTP replay.
+        webhook_url_redacted:
+          type: string
+        method:
+          type: string
+        key_id:
+          type: string
+        payload_json:
+          type: object
+          description: Compact canonical payload summary containing byte length (bytes) and SHA-256 digest (sha256).
+          properties:
+            bytes:
+              type: integer
+              minimum: 0
+            sha256:
+              type: string
+        payload_sha256:
+          type: string
+        audit_checksum:
+          type: string
+        prev_checksum:
+          type: string
+        lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        vector_clock:
+          $ref: "#/components/schemas/VectorClock"
+        step_count:
+          type: integer
+          minimum: 0
+        degraded_fallback_used:
+          type: boolean
+        delivery_http_status:
+          type: integer
+        signature:
+          type: string
+        signature_timestamp:
+          type: integer
+          format: int64
+        offline_receipt:
+          $ref: "#/components/schemas/OfflineReceipt"
+        snapshot:
+          $ref: "#/components/schemas/CompactedSnapshot"
+        deltas:
+          type: array
+          items:
+            $ref: "#/components/schemas/StateDelta"
+        correlation_id:
+          type: string
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+
+    PipelineSubmitResponse:
+      type: object
+      required:
+        - record
+        - snapshot_url
+        - deltas_url
+        - ws_url
+      properties:
+        record:
+          $ref: "#/components/schemas/StateRecord"
+        snapshot_url:
+          type: string
+          description: URL for fetching the pipeline compacted snapshot.
+        deltas_url:
+          type: string
+          description: URL for fetching incremental pipeline deltas.
+        ws_url:
+          type: string
+          description: URL for upgrading to the binary WebSocket stream.
+
+    SnapshotResponse:
+      type: object
+      required:
+        - pipeline_id
+        - tenant_id
+        - snapshot
+      properties:
+        pipeline_id:
+          type: string
+        tenant_id:
+          type: string
+        snapshot:
+          $ref: "#/components/schemas/CompactedSnapshot"
+        deltas:
+          type: array
+          items:
+            $ref: "#/components/schemas/StateDelta"
+        lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        audit_checksum:
+          type: string
+
+    DeltasResponse:
+      type: object
+      required:
+        - pipeline_id
+        - tenant_id
+        - since_lamport
+        - current_lamport
+        - deltas
+      properties:
+        pipeline_id:
+          type: string
+        tenant_id:
+          type: string
+        since_lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        current_lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        deltas:
+          type: array
+          items:
+            $ref: "#/components/schemas/StateDelta"
+
+    CloudEvent:
+      type: object
+      required:
+        - specversion
+        - type
+        - source
+        - id
+        - time
+        - subject
+        - tenant_id
+        - correlation_id
+        - status
+        - lamport
+        - vector_clock
+        - audit_checksum
+        - degraded_fallback_used
+      properties:
+        specversion:
+          type: string
+          const: "1.0"
+        type:
+          type: string
+          const: com.signet.r01.signed_webhook_pipelines.v1
+        source:
+          type: string
+        id:
+          type: string
+        time:
+          type: string
+          format: date-time
+        subject:
+          type: string
+        tenant_id:
+          type: string
+        correlation_id:
+          type: string
+        status:
+          $ref: "#/components/schemas/PipelineStatus"
+        lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        vector_clock:
+          $ref: "#/components/schemas/VectorClock"
+        audit_checksum:
+          type: string
+        degraded_fallback_used:
+          type: boolean
+        delta:
+          $ref: "#/components/schemas/StateDelta"
+        snapshot:
+          $ref: "#/components/schemas/CompactedSnapshot"
+
+    WSMessage:
+      type: object
+      required:
+        - kind
+      properties:
+        kind:
+          type: string
+          enum:
+            - event
+            - delta
+            - sync
+            - sync_request
+            - error
+          examples:
+            - event
+            - delta
+            - sync
+            - sync_request
+            - error
+        pipeline_id:
+          type: string
+        tenant_id:
+          type: string
+        since_lamport:
+          type: integer
+          format: uint64
+          minimum: 0
+        event:
+          $ref: "#/components/schemas/CloudEvent"
+        snapshot:
+          $ref: "#/components/schemas/CompactedSnapshot"
+        deltas:
+          type: array
+          items:
+            $ref: "#/components/schemas/StateDelta"
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"

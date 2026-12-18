@@ -17,6 +17,8 @@ func TestBuildDebug(t *testing.T) {
 
 	fs := flag.NewFlagSet("gotenberg", flag.ExitOnError)
 	fs.String("foo", "bar", "Set foo")
+	fs.String("private-token", "fixture", "Sensitive value")
+	fs.Lookup("private-token").Annotations = map[string][]string{"sensitive": {"true"}}
 	ctx := NewContext(ParsedFlags{
 		FlagSet: fs,
 	}, func() []ModuleDescriptor {
