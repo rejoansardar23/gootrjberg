@@ -442,6 +442,10 @@ func (s *StateStore) loadFromDisk() error {
 		if !ok || len(data) == 0 {
 			continue
 		}
+		expected := s.records[id].ArtifactSHA256
+		if expected == "" || expected != fmt.Sprintf("%x", sha256.Sum256(data)) {
+			return fmt.Errorf("invalid persisted artifact for %q: %w", id, ErrAuditTampered)
+		}
 		if s.totalArtifactBytes+int64(len(data)) > s.maxArtifactBytes {
 			continue
 		}
@@ -580,6 +584,12 @@ func (s *StateStore) insertLocked(rec *StateRecord) error {
 // ReserveIdempotent atomically checks the tenant-scoped idempotency index, validates
 // payload digest equality on replay, or inserts and persists rec if no prior entry exists.
 func (s *StateStore) ReserveIdempotent(rec *StateRecord) (*StateRecord, bool, error) {
+	return s.reserve(rec, nil)
+}
+
+// Admit only new work under the idempotency lock. Replays need no worker,
+// and rejected jobs must leave no reservation behind.
+func (s *StateStore) reserve(rec *StateRecord, admit func() error) (*StateRecord, bool, error) {
 	if rec == nil {
 		return nil, false, fmt.Errorf("state record is nil: %w", ErrValidation)
 	}
@@ -602,6 +612,11 @@ func (s *StateStore) ReserveIdempotent(rec *StateRecord) (*StateRecord, bool, er
 		}
 	}
 
+	if admit != nil {
+		if err := admit(); err != nil {
+			return nil, false, err
+		}
+	}
 	if err := s.insertLocked(rec); err != nil {
 		return nil, false, err
 	}
@@ -623,6 +638,9 @@ func (s *StateStore) Update(rec *StateRecord) error {
 		return fmt.Errorf("state record %q: %w", rec.ID, ErrNotFound)
 	}
 	old := s.records[rec.ID]
+	if !continuesRecord(old, rec) {
+		return ErrAuditTampered
+	}
 	s.records[rec.ID] = cloneStateRecord(rec)
 	if err := s.persistLocked(); err != nil {
 		s.records[rec.ID] = old
@@ -660,6 +678,12 @@ func (s *StateStore) LookupIdempotency(tenantID, idempotencyKey string) (*StateR
 	return cloneStateRecord(rec), true
 }
 
+func continuesRecord(old, next *StateRecord) bool {
+	return old.StepCount < len(next.Checkpoints) && next.Checkpoints[old.StepCount].PrevChecksum == old.AuditChecksum &&
+		old.TenantID == next.TenantID && old.IdempotencyKey == next.IdempotencyKey && old.PayloadSHA256 == next.PayloadSHA256 &&
+		old.ManifestSHA256 == next.ManifestSHA256 && old.CreatedAt.Equal(next.CreatedAt) && !IsTerminalStatus(old.Status)
+}
+
 // SaveArtifact stores the merged PDF bytes for record id within the bounded
 // artifact byte budget and persists state.
 func (s *StateStore) SaveArtifact(id string, pdfBytes []byte) error {
@@ -680,6 +704,13 @@ func (s *StateStore) saveResult(id string, pdfBytes []byte, completed *StateReco
 	defer s.mu.Unlock()
 	if _, ok := s.records[id]; !ok {
 		return fmt.Errorf("state record %q: %w", id, ErrNotFound)
+	}
+	current := s.records[id]
+	if completed != nil && (!continuesRecord(current, completed) || (completed.Status != JobStatusCompleted && completed.Status != JobStatusDegradedCompleted)) {
+		return ErrAuditTampered
+	}
+	if completed == nil && current.ArtifactSHA256 != "" && current.ArtifactSHA256 != fmt.Sprintf("%x", sha256.Sum256(pdfBytes)) {
+		return ErrAuditTampered
 	}
 	incomingSize := int64(len(pdfBytes))
 	if incomingSize > s.maxArtifactBytes {
@@ -1169,6 +1200,7 @@ type Service struct {
 	sem        chan struct{}
 	logger     *slog.Logger
 
+	workerMu     sync.Mutex
 	workerCtx    context.Context
 	workerCancel context.CancelFunc
 	workerWG     sync.WaitGroup
@@ -1324,9 +1356,11 @@ func (s *Service) StopGRPCServer(ctx context.Context) {
 // within ctx's deadline, and stops the merger background health probe.
 func (s *Service) Shutdown(ctx context.Context) {
 	s.StopGRPCServer(ctx)
+	s.workerMu.Lock()
 	if s.workerCancel != nil {
 		s.workerCancel()
 	}
+	s.workerMu.Unlock()
 	done := make(chan struct{})
 	go func() {
 		s.workerWG.Wait()
@@ -1400,6 +1434,27 @@ func (s *Service) CheckHealth(ctx context.Context, _ *HealthCheckRequest) (*Heal
 	}, nil
 }
 
+// Serialize admission with shutdown so Add can never race a zero-count Wait.
+func (s *Service) acquireWorker() error {
+	s.workerMu.Lock()
+	defer s.workerMu.Unlock()
+	if s.workerCtx.Err() != nil {
+		return ErrProviderUnavailable
+	}
+	select {
+	case s.sem <- struct{}{}:
+		s.workerWG.Add(1)
+		return nil
+	default:
+		return ErrBackpressure
+	}
+}
+
+func (s *Service) releaseWorker() {
+	<-s.sem
+	s.workerWG.Done()
+}
+
 func (s *Service) handleCreateMerge(c *echo.Context) error {
 	start := time.Now()
 	reqCtx := c.Request().Context()
@@ -1460,7 +1515,19 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 	if err := TransitionState(rec, JobStatusQueued, "merge job accepted", now); err != nil {
 		return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeValidation, err.Error(), false, corrID)
 	}
-	reserved, replayed, err := s.store.ReserveIdempotent(rec)
+	acquired := false
+	defer func() {
+		if acquired {
+			s.releaseWorker()
+		}
+	}()
+	reserved, replayed, err := s.store.reserve(rec, func() error {
+		if err := s.acquireWorker(); err != nil {
+			return err
+		}
+		acquired = true
+		return nil
+	})
 	if err != nil {
 		return writeMappedDomainError(c, err, corrID)
 	}
@@ -1471,6 +1538,9 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 		c.Response().Header().Set(HeaderIdempotencyReplayed, "true")
 		if reserved.Status == JobStatusDenied && reserved.Error != nil {
 			return writeErrorEnvelope(c, http.StatusForbidden, reserved.Error.Code, reserved.Error.Message, false, corrID)
+		}
+		if reserved.Status == JobStatusFailed {
+			return writeFailedMerge(c, reserved, corrID)
 		}
 		return c.JSON(http.StatusOK, buildCreateMergeResponse(c, reserved, true))
 	}
@@ -1542,26 +1612,11 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 		return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeValidation, "failed to persist verification result", false, corrID)
 	}
 
-	select {
-	case s.sem <- struct{}{}:
-	default:
-		s.failRecord(rec, ErrCodeBackpressure, "merge worker pool saturated", true, corrID)
-		c.Response().Header().Set("Retry-After", "5")
-		return writeErrorEnvelope(c, http.StatusTooManyRequests, ErrCodeBackpressure, "merge worker pool saturated", true, corrID)
-	}
-
 	if manifest.Async {
-		if s.workerCtx.Err() != nil {
-			<-s.sem
-			s.failRecord(rec, ErrCodeProviderUnavailable, "service is shutting down", true, corrID)
-			c.Response().Header().Set("Retry-After", "5")
-			return writeErrorEnvelope(c, http.StatusServiceUnavailable, ErrCodeProviderUnavailable, "service is shutting down", true, corrID)
-		}
 		manifestCopy := manifest
-		s.workerWG.Add(1)
+		acquired = false
 		go func() {
-			defer s.workerWG.Done()
-			defer func() { <-s.sem }()
+			defer s.releaseWorker()
 			s.executeMerge(s.workerCtx, rec.ID, decodedPDFs, &manifestCopy, corrID)
 		}()
 		if corrID != "" {
@@ -1570,7 +1625,6 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 		return c.JSON(http.StatusAccepted, buildCreateMergeResponse(c, rec, false))
 	}
 
-	defer func() { <-s.sem }()
 	s.executeMerge(reqCtx, rec.ID, decodedPDFs, &manifest, corrID)
 
 	finalRec, err := s.store.Get(rec.ID)
@@ -1581,19 +1635,27 @@ func (s *Service) handleCreateMerge(c *echo.Context) error {
 		return writeErrorEnvelope(c, http.StatusServiceUnavailable, ErrCodeProviderUnavailable, "merge result not committed", true, corrID)
 	}
 	if finalRec.Status == JobStatusFailed {
-		if finalRec.Error != nil && finalRec.Error.Code == ErrCodeProviderUnavailable {
-			c.Response().Header().Set("Retry-After", "5")
-			return c.JSON(http.StatusServiceUnavailable, finalRec.Error)
-		}
-		if finalRec.Error != nil {
-			return c.JSON(http.StatusInternalServerError, finalRec.Error)
-		}
-		return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeProviderUnavailable, "merge execution failed", true, corrID)
+		return writeFailedMerge(c, finalRec, corrID)
 	}
 	if corrID != "" {
 		c.Response().Header().Set(HeaderCorrelationID, corrID)
 	}
 	return c.JSON(http.StatusOK, buildCreateMergeResponse(c, finalRec, false))
+}
+
+func writeFailedMerge(c *echo.Context, finalRec *StateRecord, corrID string) error {
+	if finalRec.Error != nil && finalRec.Error.Code == ErrCodeBackpressure {
+		c.Response().Header().Set("Retry-After", "5")
+		return c.JSON(http.StatusTooManyRequests, finalRec.Error)
+	}
+	if finalRec.Error != nil && finalRec.Error.Code == ErrCodeProviderUnavailable {
+		c.Response().Header().Set("Retry-After", "5")
+		return c.JSON(http.StatusServiceUnavailable, finalRec.Error)
+	}
+	if finalRec.Error != nil {
+		return c.JSON(http.StatusInternalServerError, finalRec.Error)
+	}
+	return writeErrorEnvelope(c, http.StatusInternalServerError, ErrCodeProviderUnavailable, "merge execution failed", true, corrID)
 }
 
 func (s *Service) executeMerge(

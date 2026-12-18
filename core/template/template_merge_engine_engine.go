@@ -1163,6 +1163,28 @@ func bindDecision(checksum, decision string) string {
 	return hex.EncodeToString(sum[:])
 }
 
+// Bind each new checkpoint to the idempotency identity and the actual result.
+// Missing result digests remain readable on earlier recorded checkpoints.
+func resultDigest(r *StateRecord) string {
+	data, err := json.Marshal([]any{
+		r.Entity, r.IdempotencyKey, r.ManifestSHA256, r.ArtifactSHA256,
+		r.ArtifactSizeBytes, r.PageCount, r.BackendUsed, r.DegradedFallbackUsed,
+	})
+	if err != nil {
+		return ""
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func bindResult(checksum, digest string) string {
+	if digest == "" {
+		return checksum
+	}
+	sum := sha256.Sum256([]byte("gootrjberg/result/v1|" + checksum + "|" + digest))
+	return hex.EncodeToString(sum[:])
+}
+
 // TransitionState validates a finite-state machine transition on rec, appends a
 // chained [AuditCheckpoint], increments StepCount, and updates AuditChecksum.
 func TransitionState(rec *StateRecord, to JobStatus, detail string, now time.Time) error {
@@ -1190,9 +1212,11 @@ func TransitionState(rec *StateRecord, to JobStatus, detail string, now time.Tim
 	checksum := ComputeStepChecksum(rec.ID, rec.TenantID, rec.PayloadSHA256, prevChecksum, seq, from, to, now, detail)
 
 	decision := decisionDigest(rec)
-	checksum = bindDecision(checksum, decision)
+	result := resultDigest(rec)
+	checksum = bindResult(bindDecision(checksum, decision), result)
 	rec.Checkpoints = append(rec.Checkpoints, AuditCheckpoint{
 		DecisionSHA256: decision,
+		ResultSHA256:   result,
 		Seq:            seq,
 		From:           from,
 		To:             to,
@@ -1276,7 +1300,7 @@ func VerifyAuditChain(rec *StateRecord) error {
 			cp.Timestamp,
 			cp.Detail,
 		)
-		expected = bindDecision(expected, cp.DecisionSHA256)
+		expected = bindResult(bindDecision(expected, cp.DecisionSHA256), cp.ResultSHA256)
 		if !hmac.Equal([]byte(cp.Checksum), []byte(expected)) {
 			return fmt.Errorf("checkpoint[%d] checksum mismatch: %w", i, ErrAuditTampered)
 		}
@@ -1284,6 +1308,9 @@ func VerifyAuditChain(rec *StateRecord) error {
 	}
 
 	lastCP := rec.Checkpoints[len(rec.Checkpoints)-1]
+	if lastCP.ResultSHA256 != "" && !hmac.Equal([]byte(lastCP.ResultSHA256), []byte(resultDigest(rec))) {
+		return fmt.Errorf("merge outcome differs from last checkpoint: %w", ErrAuditTampered)
+	}
 	if !hmac.Equal([]byte(lastCP.DecisionSHA256), []byte(decisionDigest(rec))) {
 		return fmt.Errorf("governance decision differs from last checkpoint: %w", ErrAuditTampered)
 	}
