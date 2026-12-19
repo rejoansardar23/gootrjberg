@@ -8,6 +8,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -55,6 +56,9 @@ func RunSuite(name string) {
 	}
 
 	maxAttempts := 4 // 1 initial run + up to 3 retries
+	if os.Getenv("GOOTRJBERG_STRICT_TESTS") == "1" {
+		maxAttempts = 1
+	}
 	paths := []string{"features"}
 
 	runDir, err := os.MkdirTemp("", "gotenberg-integration-")
@@ -100,9 +104,16 @@ func RunSuite(name string) {
 			fmt.Fprintf(colors.Colored(os.Stdout), "pruned %d orphaned network(s)\n", deleted)
 		}
 
+		var executed atomic.Int64
 		code := godog.TestSuite{
-			Name:                name,
-			ScenarioInitializer: InitializeScenario,
+			Name: name,
+			ScenarioInitializer: func(sc *godog.ScenarioContext) {
+				sc.Before(func(ctx context.Context, _ *godog.Scenario) (context.Context, error) {
+					executed.Add(1)
+					return ctx, nil
+				})
+				InitializeScenario(sc)
+			},
 			Options: &godog.Options{
 				Format:         "pretty",
 				Paths:          paths,
@@ -127,6 +138,10 @@ func RunSuite(name string) {
 			exit(130)
 		}
 
+		if code == 0 && executed.Load() == 0 {
+			fmt.Fprintln(os.Stderr, "no scenarios executed")
+			exit(1)
+		}
 		if code == 0 {
 			if len(flaky) > 0 {
 				fmt.Fprintf(colors.Colored(os.Stdout), "\n--- %d flaky scenario(s), passed on a retry ---\n%s\n", len(flaky), strings.Join(flaky, "\n"))

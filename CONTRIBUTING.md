@@ -5,6 +5,10 @@ gootrjberg is a Docker-based API for converting documents to PDF. Two rules over
 - **Backward compatibility.** Never rename or remove CLI flags, environment variables, API form fields, or HTTP endpoints without discussion.
 - **Defensive programming.** Assume input is malformed, handle errors explicitly, never panic.
 
+## Mandatory verification
+
+Read [Mandatory Feature Implementation, Testing, Verification & Pull Request Standards](docs/TESTING.md) before implementation. It is the authoritative guide for people and agents. Map each acceptance criterion to observed evidence and run all five `make verify-*` targets plus both lint targets. A missing check or unresolved acceptance criterion blocks merging. Update only a verified, merged tracker item. Keep the master issue open.
+
 ## Toolchain
 
 - Module: `github.com/rejoansardar23/gootrjberg/v9`

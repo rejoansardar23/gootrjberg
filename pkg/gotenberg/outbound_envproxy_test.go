@@ -126,6 +126,9 @@ func TestNewOutboundHttpClient_EnvironmentProxyPinsDirectHops(t *testing.T) {
 		t.Setenv(name, "")
 	}
 	t.Setenv("HTTP_PROXY", "http://proxy.invalid:3128")
+	// x/net checks lowercase no_proxy first. Keep the loopback fixture independent
+	// of the host proxy exclusions while testing the uppercase setting.
+	t.Setenv("no_proxy", "")
 	t.Setenv("NO_PROXY", host)
 
 	withStubResolver(t, func(string) ([]netip.Addr, error) {

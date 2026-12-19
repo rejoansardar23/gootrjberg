@@ -1,0 +1,17 @@
+# Independent owner review is enforced only after enabling the matching repository rule.
+# The repository owner must name a second qualified maintainer to review their own PRs.
+/.github/ @rejoansardar23
+/scripts/ci/ @rejoansardar23
+/Makefile @rejoansardar23
+/.golangci.yml @rejoansardar23
+/go.mod @rejoansardar23
+/go.sum @rejoansardar23
+/go.work* @rejoansardar23
+/package*.json @rejoansardar23
+/build/ @rejoansardar23
+/test/ @rejoansardar23
+/contracts/ @rejoansardar23
+*_test.go @rejoansardar23
+/docs/TESTING.md @rejoansardar23
+/AGENTS.md @rejoansardar23
+/CONTRIBUTING.md @rejoansardar23
