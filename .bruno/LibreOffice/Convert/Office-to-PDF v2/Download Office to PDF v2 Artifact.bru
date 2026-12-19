@@ -1,0 +1,25 @@
+meta {
+  name: Download Office to PDF v2 Artifact
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/libreoffice-office-to-pdf/{{jobId}}/artifact
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: application/pdf
+  X-Tenant-ID: {{tenantId}}
+  ~X-Tenant-Role: render:read
+  Authorization: Bearer {{bearerToken}}
+  ~Gotenberg-Trace: {{traceId}}
+}
+
+docs {
+  Downloads the rendered PDF artifact (`application/pdf`) for a completed Office-to-PDF v2 job.
+
+  Response headers include `Content-Disposition: attachment`, `X-Content-SHA256`, and `X-Cache-Hit`. If the job has not finished yet, the server returns `409 Conflict` with error code `OWN01_NOT_FOUND` and `retryable: true`.
+}

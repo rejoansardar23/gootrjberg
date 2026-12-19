@@ -1,0 +1,52 @@
+meta {
+  name: Submit Office to PDF v2
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/libreoffice-office-to-pdf
+  body: json
+  auth: none
+}
+
+headers {
+  Content-Type: application/json
+  X-Tenant-ID: {{tenantId}}
+  ~X-Tenant-Role: render:write
+  Idempotency-Key: {{idempotencyKey}}
+  Authorization: Bearer {{bearerToken}}
+  ~Gotenberg-Trace: {{traceId}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "documents": [
+      {
+        "filename": "report.csv",
+        "content_type": "text/csv",
+        "content_base64": "SXRlbSxRdWFudGl0eQpEb2N1bWVudHMsMgo="
+      }
+    ],
+    "options": {
+      "landscape": false,
+      "pdf_profile": "PDF/A-2b",
+      "pdf_ua": false,
+      "single_page_sheets": false,
+      "skip_empty_pages": false,
+      "export_bookmarks": false,
+      "allow_macros": false
+    },
+    "async": false,
+    "merge": false
+  }
+}
+
+docs {
+  Submits one or more Office documents for v2 LibreOffice-to-PDF conversion.
+
+  Set `X-Tenant-ID` and `Idempotency-Key` on every request. Enable `X-Tenant-Role: render:write` when role headers are enforced, or provide a Bearer token via `Authorization`.
+
+  Returns `200 OK` with a completed `StateRecord` for synchronous runs, or `202 Accepted` with `events_url` and `artifact_url` when `async` is `true`.
+}

@@ -394,7 +394,7 @@ func (p *libreOfficeProcess) Start(ctx context.Context, logger *slog.Logger) err
 		return fmt.Errorf("start LibreOffice: %w", err)
 	}
 	if err != nil {
-		return fmt.Errorf("LibreOffice did not load within the start timeout; increase --libreoffice-start-timeout (env LIBREOFFICE_START_TIMEOUT) or check system resources: %w", err)
+		return fmt.Errorf("%w; increase --libreoffice-start-timeout (env LIBREOFFICE_START_TIMEOUT) or check system resources: %w", ErrStartFailed, err)
 	}
 
 	if resp.Code != lokCodeInvalidRequest {
