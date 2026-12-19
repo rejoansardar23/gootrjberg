@@ -1,0 +1,22 @@
+meta {
+  name: Get PDF-UA Job Status v2
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/pdf-ua-accessibility/{{jobId}}
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  ~X-Tenant-Role: render:read
+}
+
+docs {
+  Retrieves the current StateRecord for a PDF/UA Accessibility v2 analysis job by job ID.
+  Enable X-Tenant-Role (render:read) when testing role-based access control.
+}

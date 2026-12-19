@@ -1,0 +1,46 @@
+meta {
+  name: Submit PDF-UA Analysis v2
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/pdf-ua-accessibility
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  Idempotency-Key: {{idempotencyKey}}
+  Content-Type: application/json
+  ~X-Tenant-Role: render:write
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "filename": "report.pdf",
+    "pdf_base64": "JVBERi0xLjQKMSAwIG9iago8PC9UeXBlL0NhdGFsb2cvTWFya0luZm88PC9NYXJrZWQgdHJ1ZT4+L0xhbmcoZW4tVVMpPj4KZW5kb2JqCiUlRU9GCg==",
+    "options": {
+      "profile": "PDF/UA-1",
+      "language": "en-US",
+      "remediate": true,
+      "check_contrast": true,
+      "use_r38_router": true,
+      "min_confidence": 0.75
+    },
+    "webhook_url": "https://webhooks.example.com/pdf-ua-events",
+    "async": true,
+    "metadata": {
+      "origin": "bruno"
+    }
+  }
+}
+
+docs {
+  Submits a PDF/UA Accessibility v2 analysis and optional remediation request with required Idempotency-Key and tenant authentication headers.
+  Enable X-Tenant-Role (render:write) when testing role-based access control.
+  Returns 202 Accepted for asynchronous jobs (with report_url, events_url, and artifact_url) or 200 OK with X-Idempotency-Replayed: true on idempotent replay.
+}
