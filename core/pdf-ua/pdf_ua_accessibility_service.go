@@ -1552,8 +1552,14 @@ func (s *Service) streamEvents(c *echo.Context, rec *StateRecord) error {
 		cancel()
 		ch = nil
 		alreadyClosed = true
-		if len(backlog) == 0 {
-			backlog = []CloudEvent{buildCloudEvent(rec, 100)}
+		// The store commits before the broker publishes. Preserve buffered
+		// progress, then supply the durable result if publication is pending
+		// or history was evicted. Never resend an acknowledged final event.
+		final := buildCloudEvent(rec, 100)
+		if lastEventID == final.ID {
+			backlog = nil
+		} else if len(backlog) == 0 || !isTerminalStatus(backlog[len(backlog)-1].Status) {
+			backlog = append(backlog, final)
 		}
 	}
 
