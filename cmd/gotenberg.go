@@ -110,6 +110,11 @@ func Run() {
 		fatal("load modules", err)
 	}
 
+	// A module can be reachable before the last Start call or startup
+	// report has returned. Queue an early shutdown until all apps can drain.
+	quit := make(chan os.Signal, 1)
+	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
+
 	eg := new(errgroup.Group)
 	for _, a := range apps {
 		eg.Go(func() error {
@@ -146,11 +151,6 @@ func Run() {
 		// Build the debug data.
 		gotenberg.BuildDebug(ctx)
 	}
-
-	quit := make(chan os.Signal, 1)
-
-	// We'll accept graceful shutdowns when quit via SIGINT (Ctrl+C) or SIGTERM (Kubernetes).
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 
 	// Block until we receive our signal.
 	<-quit
