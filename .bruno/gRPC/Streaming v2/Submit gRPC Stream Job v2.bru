@@ -1,0 +1,55 @@
+meta {
+  name: Submit gRPC Stream Job v2
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/grpc-streaming
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Content-Type: application/json
+  Idempotency-Key: idem-grpc-stream-001
+  X-Tenant-ID: {{tenantId}}
+  X-API-Version: 2026-01-v2
+  ~X-Correlation-ID: {{traceId}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "stream_topic": "pdf.render.batch",
+    "target_url": "https://hooks.example.com/gootrjberg/grpc-stream",
+    "healthz_url": "https://hooks.example.com/healthz",
+    "priority": 10,
+    "async": true,
+    "payload": {
+      "document_format": "PDF/A-2b",
+      "source": "invoice-2026-01.html"
+    },
+    "chunks": [
+      {
+        "sequence": 1,
+        "content_type": "application/pdf",
+        "payload_base64": "JVBERi0xLjQK",
+        "final": true
+      }
+    ],
+    "metadata": {
+      "priority": "high"
+    }
+  }
+}
+
+docs {
+  Submits a gRPC streaming delivery job (R01-F07, API 2026-01-v2).
+  Supports idempotent retries via Idempotency-Key and tenant isolation via X-Tenant-ID.
+  Returns SubmitStreamResponse with record, events_url, cancel_url, replay_url, and X-Audit-Checksum.
+}

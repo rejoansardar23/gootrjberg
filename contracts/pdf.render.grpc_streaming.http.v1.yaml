@@ -1,0 +1,878 @@
+openapi: 3.1.0
+info:
+  title: Gootrjberg PDF Render gRPC Streaming HTTP API
+  version: 2026-01-v2
+  summary: Authenticated, tenant-isolated gRPC Streaming v2 API (R01-F07)
+  description: >
+    HTTP and length-prefixed gRPC streaming control plane and data plane for
+    Gootrjberg v9 PDF rendering workloads. Supports idempotent job submission,
+    SSE CloudEvents 1.0 streaming, HMAC-SHA256 signed webhook delivery,
+    per-target circuit breaking with sub-500ms deterministic offline fallback
+    receipts, cross-tenant IDOR protection, SSRF target validation, and
+    dead-letter queue (DLQ) replay.
+    Part of #1 (R01-F07).
+  x-owner: OWN-01
+  x-api-version: 2026-01-v2
+  x-tracking-issue: "Part of #1 (R01-F07)"
+  license:
+    name: MIT
+    identifier: MIT
+
+servers:
+  - url: http://localhost:3000
+    description: Local Gootrjberg development server
+  - url: https://api.gootrjberg.example.com
+    description: Production Gootrjberg v9 endpoint
+
+security:
+  - BearerAuth: []
+
+tags:
+  - name: gRPC Streaming Jobs
+    description: Asynchronous gRPC streaming job lifecycle management
+  - name: gRPC Streaming Events
+    description: Real-time CloudEvents 1.0 SSE streaming and signed webhook notifications
+  - name: gRPC Binary Stream
+    description: Direct 5-byte length-prefixed binary gRPC frame streaming
+  - name: Dead Letter Queue
+    description: Tenant-scoped dead-letter queue inspection, circuit states, and job replay
+
+paths:
+  /api/v2/gootrjberg/grpc-streaming:
+    post:
+      operationId: submitGRPCStreamJob
+      summary: Submit a gRPC streaming delivery job
+      description: >
+        Validates the target URL against SSRF policies, enforces tenant isolation
+        and idempotency semantics, and queues or dispatches a gRPC streaming job.
+      tags:
+        - gRPC Streaming Jobs
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/TenantIDHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitStreamRequest"
+      responses:
+        "200":
+          description: Synchronous delivery completed or replayed idempotently
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+            X-Fallback-Used:
+              $ref: "#/components/headers/XFallbackUsed"
+            X-Idempotency-Replayed:
+              $ref: "#/components/headers/XIdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitStreamResponse"
+        "202":
+          description: Asynchronous or scheduled stream job accepted
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+            X-Fallback-Used:
+              $ref: "#/components/headers/XFallbackUsed"
+            X-Idempotency-Replayed:
+              $ref: "#/components/headers/XIdempotencyReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitStreamResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/grpc-streaming/{id}:
+    get:
+      operationId: getGRPCStreamJob
+      summary: Retrieve gRPC streaming job state
+      description: >
+        Returns the durable StateRecord for a gRPC streaming job belonging to the
+        authenticated tenant, including audit checkpoints and offline receipt if any.
+      tags:
+        - gRPC Streaming Jobs
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+      responses:
+        "200":
+          description: Current job state record
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+            X-Fallback-Used:
+              $ref: "#/components/headers/XFallbackUsed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/grpc-streaming/{id}/events:
+    get:
+      operationId: streamGRPCJobEvents
+      summary: Stream CloudEvents 1.0 lifecycle events over SSE
+      description: >
+        Opens a Server-Sent Events (text/event-stream) connection emitting
+        CloudEvents 1.0 envelopes (type com.signet.r01.grpc_streaming.v1) for the
+        specified job. Supports cursor resumption via Last-Event-ID.
+      tags:
+        - gRPC Streaming Events
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/LastEventIDHeader"
+      responses:
+        "200":
+          description: Server-Sent Events stream of CloudEvents 1.0 JSON envelopes
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+            Cache-Control:
+              description: Disables proxy buffering for live SSE streams
+              schema:
+                type: string
+                example: no-cache
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/CloudEvent"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/grpc-streaming/{id}/cancel:
+    post:
+      operationId: cancelGRPCStreamJob
+      summary: Cancel a queued or scheduled gRPC streaming job
+      description: >
+        Transitions an eligible queued or scheduled job owned by the authenticated
+        tenant to the canceled terminal state.
+      tags:
+        - gRPC Streaming Jobs
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+      responses:
+        "200":
+          description: Updated job state record reflecting cancellation
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/grpc-streaming/{id}/replay:
+    post:
+      operationId: replayGRPCStreamJob
+      summary: Replay a dead-lettered or degraded-fallback gRPC streaming job
+      description: >
+        Re-enqueues a dead-lettered or degraded-fallback job owned by the
+        authenticated tenant for fresh delivery.
+      tags:
+        - Dead Letter Queue
+        - gRPC Streaming Jobs
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+      responses:
+        "202":
+          description: Job accepted for replay
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+            X-Fallback-Used:
+              $ref: "#/components/headers/XFallbackUsed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/SubmitStreamResponse"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/grpc-streaming/dlq:
+    get:
+      operationId: listGRPCStreamDLQ
+      summary: Inspect tenant-scoped dead-letter queue entries and circuit states
+      description: >
+        Returns a point-in-time DLQSnapshot containing dead-lettered job records
+        and downstream target circuit breaker states scoped to the caller's tenant.
+      tags:
+        - Dead Letter Queue
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+      responses:
+        "200":
+          description: Dead-letter queue snapshot
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/DLQSnapshot"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/grpc-streaming/stream:
+    post:
+      operationId: streamGRPCBinaryFrames
+      summary: Stream 5-byte length-prefixed binary gRPC frames directly
+      description: >
+        Executes a streaming request and returns a continuous binary stream of
+        5-byte length-prefixed gRPC frames (1-byte compression flag 0x00 + 4-byte
+        big-endian payload length + JSON-encoded GRPCStreamFrame bytes). When a
+        downstream circuit breaker is open, serves a deterministic offline fallback
+        stream in under 500ms with X-Fallback-Used: true.
+      tags:
+        - gRPC Binary Stream
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SubmitStreamRequest"
+      responses:
+        "200":
+          description: Binary stream of 5-byte length-prefixed gRPC frames
+          headers:
+            X-Audit-Checksum:
+              $ref: "#/components/headers/XAuditChecksum"
+            X-Fallback-Used:
+              $ref: "#/components/headers/XFallbackUsed"
+          content:
+            application/vnd.gootrjberg.grpc-stream.v1:
+              schema:
+                type: string
+                format: binary
+                description: Concatenated 5-byte framed GRPCStreamFrame JSON payloads
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+components:
+  securitySchemes:
+    BearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Bearer authentication token required for all v2 gRPC streaming endpoints.
+
+  parameters:
+    JobIDPath:
+      name: id
+      in: path
+      required: true
+      description: Unique identifier of the gRPC streaming job
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        example: grpc-job-01j9x7k8m2n3p4q5r6s7t8u9v0
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Client-supplied idempotency key for safe retries (returns 409 on payload digest mismatch)
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 256
+        example: idem-grpc-stream-001
+    TenantIDHeader:
+      name: X-Tenant-ID
+      in: header
+      required: true
+      description: Tenant identifier enforcing strict multi-tenant isolation
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 64
+        example: tenant-alpha
+    LastEventIDHeader:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: Last received SSE event ID for resuming event streams
+      schema:
+        type: string
+        example: evt-00042
+
+  headers:
+    XAuditChecksum:
+      description: Head SHA-256 hex checksum of the job's hash-chained audit trail
+      schema:
+        type: string
+        example: 9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08
+    XFallbackUsed:
+      description: Indicates whether degraded offline fallback was triggered ("true" or "false")
+      schema:
+        type: string
+        enum: ["true", "false"]
+        example: "false"
+    XIdempotencyReplayed:
+      description: Present and set to "true" when a cached response was served for a duplicate Idempotency-Key
+      schema:
+        type: string
+        enum: ["true"]
+        example: "true"
+    RetryAfter:
+      description: Retry delay in seconds when rate-limited or when a target circuit breaker is open
+      schema:
+        type: string
+        example: "30"
+    XGootrjbergSignature256:
+      description: HMAC-SHA256 webhook signature formatted as "sha256=<hex>" over raw CloudEvent JSON
+      schema:
+        type: string
+        example: sha256=4f53cda18c2baa0c0354bb5f9a3ecbe5ed12ab4d8e11ba873c2f11161202b945
+
+  responses:
+    BadRequest:
+      description: Request validation failure or SSRF private target rejection
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Unauthorized:
+      description: Missing, malformed, or invalid bearer token
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Forbidden:
+      description: Caller is not authorized for the requested tenant or job (IDOR protection)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: Requested gRPC streaming job was not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Conflict:
+      description: Idempotency key reused with a conflicting payload digest or invalid state transition
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    TooManyRequests:
+      description: Scheduler queue full or tenant rate limit exceeded
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ServiceUnavailable:
+      description: Downstream target unavailable or circuit breaker open
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+        X-Fallback-Used:
+          $ref: "#/components/headers/XFallbackUsed"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    StreamChunk:
+      type: object
+      required:
+        - sequence
+        - payload_base64
+      properties:
+        sequence:
+          type: integer
+          minimum: 0
+        content_type:
+          type: string
+          example: application/pdf
+        payload_base64:
+          type: string
+          format: byte
+        checksum_sha256:
+          type: string
+        final:
+          type: boolean
+
+    SubmitStreamRequest:
+      type: object
+      required:
+        - stream_topic
+        - target_url
+      properties:
+        schema_version:
+          type: string
+          default: 2026-01-v2
+          example: 2026-01-v2
+        tenant_id:
+          type: string
+          maxLength: 64
+          example: tenant-alpha
+        stream_topic:
+          type: string
+          maxLength: 128
+          example: pdf.render.batch
+        target_url:
+          type: string
+          format: uri
+          description: Public HTTP/HTTPS downstream target URL (private/loopback/link-local addresses rejected)
+          example: https://hooks.example.com/gootrjberg/grpc-stream
+        healthz_url:
+          type: string
+          format: uri
+          description: Optional HTTP/HTTPS health probe URL for half-open circuit recovery
+          example: https://hooks.example.com/healthz
+        webhook_secret:
+          type: string
+          description: Optional per-request HMAC-SHA256 secret used to sign outbound CloudEvents
+        schedule_at:
+          type: string
+          format: date-time
+          description: Optional RFC3339Nano timestamp for scheduled future dispatch
+        delay_ms:
+          type: integer
+          minimum: 0
+          description: Optional relative dispatch delay in milliseconds
+        priority:
+          type: integer
+          description: Optional scheduler priority (higher values dispatch earlier)
+        payload:
+          type: object
+          additionalProperties: true
+          description: Arbitrary JSON payload (bounded by 4 MiB)
+        chunks:
+          type: array
+          items:
+            $ref: "#/components/schemas/StreamChunk"
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        async:
+          type: boolean
+          default: false
+        force_fallback:
+          type: boolean
+          default: false
+
+    DeliveryAttempt:
+      type: object
+      required:
+        - attempt
+        - target_url
+        - duration_ms
+        - timestamp
+      properties:
+        attempt:
+          type: integer
+          minimum: 1
+        target_url:
+          type: string
+        status_code:
+          type: integer
+        duration_ms:
+          type: integer
+        error:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        circuit_state:
+          type: string
+          enum: [closed, open, half_open]
+
+    AuditCheckpoint:
+      type: object
+      required:
+        - seq
+        - to_status
+        - timestamp
+        - checksum
+      properties:
+        seq:
+          type: integer
+          minimum: 1
+        from_status:
+          type: string
+        to_status:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        detail:
+          type: string
+        prev_checksum:
+          type: string
+        checksum:
+          type: string
+
+    OfflineReceipt:
+      type: object
+      required:
+        - receipt_id
+        - job_id
+        - tenant_id
+        - target_url
+        - payload_sha256
+        - checksum
+        - issued_at
+        - reason
+        - latency_us
+      properties:
+        receipt_id:
+          type: string
+        job_id:
+          type: string
+        tenant_id:
+          type: string
+        target_url:
+          type: string
+        payload_sha256:
+          type: string
+        checksum:
+          type: string
+        issued_at:
+          type: string
+          format: date-time
+        reason:
+          type: string
+        latency_us:
+          type: integer
+
+    StateRecord:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - payload_sha256
+        - schema_version
+        - stream_topic
+        - target_url
+        - status
+        - priority
+        - delivery_count
+        - fallback_used
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+        tenant_id:
+          type: string
+        idempotency_key:
+          type: string
+        payload_sha256:
+          type: string
+        payload_json:
+          type: string
+        schema_version:
+          type: string
+          example: 2026-01-v2
+        stream_topic:
+          type: string
+        target_url:
+          type: string
+        healthz_url:
+          type: string
+        status:
+          type: string
+          enum:
+            - queued
+            - scheduled
+            - dispatching
+            - delivered
+            - degraded_fallback
+            - dead_lettered
+            - canceled
+        scheduled_for:
+          type: [string, "null"]
+          format: date-time
+        dispatched_at:
+          type: [string, "null"]
+          format: date-time
+        dispatch_lag_ms:
+          type: integer
+        priority:
+          type: integer
+        delivery_count:
+          type: integer
+          minimum: 0
+        fallback_used:
+          type: boolean
+        force_fallback:
+          type: boolean
+        offline_receipt:
+          oneOf:
+            - $ref: "#/components/schemas/OfflineReceipt"
+            - type: "null"
+        attempts:
+          type: array
+          items:
+            $ref: "#/components/schemas/DeliveryAttempt"
+        checkpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditCheckpoint"
+        head_checksum:
+          type: string
+        last_error:
+          type: string
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        chunks:
+          type: array
+          items:
+            $ref: "#/components/schemas/StreamChunk"
+
+    SubmitStreamResponse:
+      type: object
+      required:
+        - record
+        - idempotency_replayed
+      properties:
+        record:
+          $ref: "#/components/schemas/StateRecord"
+        events_url:
+          type: string
+          example: /api/v2/gootrjberg/grpc-streaming/grpc-job-01j9x7k8m2n3p4q5r6s7t8u9v0/events
+        stream_url:
+          type: string
+          example: /api/v2/gootrjberg/grpc-streaming/stream
+        cancel_url:
+          type: string
+          example: /api/v2/gootrjberg/grpc-streaming/grpc-job-01j9x7k8m2n3p4q5r6s7t8u9v0/cancel
+        replay_url:
+          type: string
+          example: /api/v2/gootrjberg/grpc-streaming/grpc-job-01j9x7k8m2n3p4q5r6s7t8u9v0/replay
+        idempotency_replayed:
+          type: boolean
+
+    CloudEvent:
+      type: object
+      required:
+        - specversion
+        - id
+        - source
+        - type
+        - time
+      properties:
+        specversion:
+          type: string
+          const: "1.0"
+        id:
+          type: string
+          example: evt-01j9x7k8m2n3p4q5r6s7t8u9v0
+        source:
+          type: string
+          example: /api/v2/gootrjberg/grpc-streaming
+        type:
+          type: string
+          example: com.signet.r01.grpc_streaming.v1
+        subject:
+          type: string
+        datacontenttype:
+          type: string
+          default: application/json
+        time:
+          type: string
+          format: date-time
+        data:
+          type: object
+          additionalProperties: true
+
+    TargetCircuitStatus:
+      type: object
+      required:
+        - target_url
+        - state
+        - consecutive_failures
+        - last_probe_ok
+      properties:
+        target_url:
+          type: string
+        state:
+          type: string
+          enum: [closed, open, half_open]
+        consecutive_failures:
+          type: integer
+          minimum: 0
+        opened_at:
+          type: [string, "null"]
+          format: date-time
+        last_probe_at:
+          type: [string, "null"]
+          format: date-time
+        last_probe_ok:
+          type: boolean
+        retry_after_seconds:
+          type: integer
+          minimum: 0
+
+    DLQSnapshot:
+      type: object
+      required:
+        - tenant_id
+        - count
+        - records
+      properties:
+        tenant_id:
+          type: string
+        count:
+          type: integer
+          minimum: 0
+        records:
+          type: array
+          items:
+            $ref: "#/components/schemas/StateRecord"
+        targets:
+          type: array
+          items:
+            $ref: "#/components/schemas/TargetCircuitStatus"
+
+    GRPCStreamFrame:
+      type: object
+      description: JSON payload carried inside each 5-byte length-prefixed gRPC wire frame
+      required:
+        - stream_id
+        - sequence
+        - topic
+        - status
+        - final
+        - timestamp
+      properties:
+        stream_id:
+          type: string
+        sequence:
+          type: integer
+          minimum: 0
+        topic:
+          type: string
+        status:
+          type: string
+        payload_sha256:
+          type: string
+        payload:
+          type: object
+          additionalProperties: true
+        final:
+          type: boolean
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorEnvelope:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+        - degraded_fallback_used
+      properties:
+        code:
+          type: string
+          enum:
+            - OWN01_AUTH_REQUIRED
+            - OWN01_TENANT_FORBIDDEN
+            - OWN01_VALIDATION_FAILED
+            - OWN01_IDEMPOTENCY_CONFLICT
+            - OWN01_NOT_FOUND
+            - OWN01_SSRF_BLOCKED
+            - OWN01_PROVIDER_UNAVAILABLE
+            - OWN01_QUEUE_FULL
+            - OWN01_INVALID_STATE
+            - OWN01_INTERNAL_ERROR
+          example: OWN01_IDEMPOTENCY_CONFLICT
+        message:
+          type: string
+          example: idempotency key conflict
+        correlation_id:
+          type: string
+        retryable:
+          type: boolean
+        degraded_fallback_used:
+          type: boolean
+        retry_after_seconds:
+          type: integer
+          minimum: 0

@@ -1,0 +1,27 @@
+meta {
+  name: Inspect gRPC DLQ v2
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/grpc-streaming/dlq
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  ~X-Request-ID: {{traceId}}
+}
+
+docs {
+  Lists dead-lettered gRPC streaming jobs scoped to the authenticated tenant.
+  Use POST {{baseUrl}}/api/v2/gootrjberg/grpc-streaming/{{jobId}}/replay to re-enqueue
+  a failed or dead-lettered job after resolving the downstream fault.
+}

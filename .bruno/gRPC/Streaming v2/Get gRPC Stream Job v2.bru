@@ -1,0 +1,29 @@
+meta {
+  name: Get gRPC Stream Job v2
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/grpc-streaming/{{jobId}}
+  body: none
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  ~X-Request-ID: {{traceId}}
+}
+
+docs {
+  Retrieves the current state record for a gRPC streaming job by job ID.
+  Enforces tenant isolation (returns 403 Forbidden for cross-tenant access).
+  Related lifecycle actions:
+  - Cancel job: POST {{baseUrl}}/api/v2/gootrjberg/grpc-streaming/{{jobId}}/cancel
+  - Replay job: POST {{baseUrl}}/api/v2/gootrjberg/grpc-streaming/{{jobId}}/replay
+}
