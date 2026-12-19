@@ -717,7 +717,7 @@ func redactPayloadJSON(raw string) string {
 	}
 
 	var decoded any
-	if err := json.Unmarshal([]byte(trimmed), &decoded); err != nil {
+	if err := decodePayloadJSON([]byte(trimmed), &decoded); err != nil {
 		return raw
 	}
 
@@ -944,6 +944,7 @@ func (s *Service) OnRecordUpdated(rec *StateRecord) {
 			slog.String("job_id", rec.ID),
 			slog.String("error", err.Error()),
 		)
+		return
 	}
 
 	s.publishStatusEvent(rec)
@@ -1139,6 +1140,9 @@ func (s *Service) HandleSubmit(c *echo.Context) error {
 	}
 
 	if replayed {
+		if rec.Status == JobStatusDeadLettered {
+			return s.writeDeadLetter(c, rec, true)
+		}
 		s.setRecordHeaders(c, rec, true)
 		return c.JSON(http.StatusOK, buildSubmitResponse(c, rec, true))
 	}
@@ -1155,25 +1159,34 @@ func (s *Service) HandleSubmit(c *echo.Context) error {
 		dispatchedAt := s.now().UTC()
 		rec.DispatchedAt = &dispatchedAt
 		dispatchErr := s.dispatcher.Dispatch(c.Request().Context(), rec)
-		if fresh, getErr := s.store.Get(rec.ID); getErr == nil {
-			rec = fresh
+		fresh, getErr := s.store.Get(rec.ID)
+		if getErr != nil || fresh.HeadChecksum != rec.HeadChecksum {
+			return s.writeError(c, ErrProviderUnavailable, tenantID)
 		}
-		if dispatchErr != nil && rec.Status == JobStatusDeadLettered {
-			s.setRecordHeaders(c, rec, false)
-			c.Response().Header().Set(HeaderRetryAfter, strconv.Itoa(defaultRetryAfterSeconds))
-			return c.JSON(http.StatusServiceUnavailable, ErrorEnvelope{
-				Code:                 CodeProviderUnavailable,
-				Message:              "downstream delivery failed permanently and was moved to DLQ",
-				CorrelationID:        correlationIDFromRequest(c.Request()),
-				Retryable:            false,
-				DegradedFallbackUsed: rec.FallbackUsed,
-				RetryAfterSeconds:    defaultRetryAfterSeconds,
-			})
+		rec = fresh
+		if rec.Status == JobStatusDeadLettered {
+			return s.writeDeadLetter(c, rec, false)
+		}
+		if dispatchErr != nil {
+			return s.writeError(c, dispatchErr, tenantID)
 		}
 	}
 
 	s.setRecordHeaders(c, rec, false)
 	return c.JSON(http.StatusOK, buildSubmitResponse(c, rec, false))
+}
+
+func (s *Service) writeDeadLetter(c *echo.Context, rec *StateRecord, replayed bool) error {
+	s.setRecordHeaders(c, rec, replayed)
+	c.Response().Header().Set(HeaderRetryAfter, strconv.Itoa(defaultRetryAfterSeconds))
+	return c.JSON(http.StatusServiceUnavailable, ErrorEnvelope{
+		Code:                 CodeProviderUnavailable,
+		Message:              "downstream delivery failed permanently and was moved to DLQ",
+		CorrelationID:        correlationIDFromRequest(c.Request()),
+		Retryable:            false,
+		DegradedFallbackUsed: rec.FallbackUsed,
+		RetryAfterSeconds:    defaultRetryAfterSeconds,
+	})
 }
 
 // HandleGetJob retrieves a tenant-owned job record after verifying its audit chain.
