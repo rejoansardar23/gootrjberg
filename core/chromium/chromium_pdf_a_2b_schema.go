@@ -161,6 +161,9 @@ type StateCheckpoint struct {
 // StateRecord persists the authoritative state and audit chain for a render job
 // in table gootrjberg_core_f01_state_f01.
 type StateRecord struct {
+	// Ephemeral acceleration for exact HTTP retries. Restored records always
+	// take the full canonical schema and idempotency path.
+	wireDigest           [32]byte
 	ID                   string            `json:"id"`
 	TenantID             string            `json:"tenant_id"`
 	IdempotencyKey       string            `json:"idempotency_key"`

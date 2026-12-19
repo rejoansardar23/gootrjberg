@@ -516,7 +516,19 @@ func (c *HTTPR38Client) Enrich(
 	if err = json.Unmarshal(bodyBytes, &enrichment); err != nil {
 		return nil, fmt.Errorf("decode r38 enrichment response: %w", err)
 	}
+	if err := validateProviderResult(&enrichment); err != nil {
+		return nil, err
+	}
 	return &enrichment, nil
+}
+
+// A successful transport status alone does not establish that the router
+// supplied structured analysis. Only count a usable response as healthy.
+func validateProviderResult(result *R38Enrichment) error {
+	if result == nil || strings.TrimSpace(result.ModelID) == "" || strings.TrimSpace(result.Summary) == "" {
+		return fmt.Errorf("r38 requires model_id and summary: %w", ErrInvalidSchema)
+	}
+	return nil
 }
 
 // HealthCheck verifies connectivity to the configured R38 /healthz endpoint.
@@ -830,8 +842,14 @@ func (a *ResilientAdapter) Analyze(
 		remediatedBytes = remediatePDFWithLitho(ctx, logger, pdfBytes, opts.Profile)
 	}
 
-	if !opts.UseR38Router || a.r38 == nil || !a.r38.Configured() {
+	if !opts.UseR38Router {
 		return base, remediatedBytes, false, nil
+	}
+	if a.r38 == nil || !a.r38.Configured() {
+		if a.enableFallback {
+			return base, remediatedBytes, true, nil
+		}
+		return nil, nil, false, &ProviderUnavailableError{Reason: "r38 endpoint not configured"}
 	}
 
 	if err := a.breaker.Allow(); err != nil {
@@ -860,19 +878,15 @@ func (a *ResilientAdapter) Analyze(
 	for attempt := range maxAttempts {
 		enrichment, callErr := a.r38.Enrich(ctx, logger, base, opts)
 		if callErr == nil {
-			a.breaker.RecordSuccess()
+			callErr = validateProviderResult(enrichment)
+		}
+		if callErr == nil {
 			merged, mergeErr := mergeR38Enrichment(base, enrichment, pdfBytes)
-			if mergeErr != nil {
-				if a.enableFallback {
-					logger.WarnContext(ctx, "r38 enrichment merge failed, falling back to heuristic report", slog.Any("error", mergeErr))
-					return base, remediatedBytes, true, nil
-				}
-				return nil, nil, false, &ProviderUnavailableError{
-					Err:    mergeErr,
-					Reason: "r38 enrichment schema invalid",
-				}
+			if mergeErr == nil {
+				a.breaker.RecordSuccess()
+				return merged, remediatedBytes, false, nil
 			}
-			return merged, remediatedBytes, false, nil
+			callErr = mergeErr
 		}
 
 		if errors.Is(callErr, context.Canceled) || errors.Is(callErr, ErrSSRFBlocked) {

@@ -1,6 +1,7 @@
 package grpc
 
 import (
+	"bytes"
 	"crypto/hmac"
 	"crypto/sha256"
 	"encoding/base64"
@@ -587,6 +588,20 @@ func (r *SubmitStreamRequest) NormalizeAndValidate(tenantID string, allowPrivate
 	return scheduledFor, nil
 }
 
+// Keep numeric identifiers exact across admission, persistence and delivery.
+// UseNumber alone would accept a second value after the first JSON document.
+func decodePayloadJSON(raw []byte, dst *any) error {
+	if !json.Valid(raw) {
+		return fmt.Errorf("%w: invalid JSON payload", ErrValidation)
+	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	if err := dec.Decode(dst); err != nil {
+		return fmt.Errorf("decode JSON payload: %w", err)
+	}
+	return nil
+}
+
 // CanonicalRequestDigest computes a deterministic SHA-256 hex digest and canonical JSON bytes for r.
 func CanonicalRequestDigest(r *SubmitStreamRequest) (string, []byte, error) {
 	if r == nil {
@@ -595,7 +610,7 @@ func CanonicalRequestDigest(r *SubmitStreamRequest) (string, []byte, error) {
 
 	var decodedPayload any
 	if len(r.Payload) > 0 {
-		if err := json.Unmarshal(r.Payload, &decodedPayload); err != nil {
+		if err := decodePayloadJSON(r.Payload, &decodedPayload); err != nil {
 			return "", nil, fmt.Errorf("%w: invalid payload JSON: %w", ErrValidation, err)
 		}
 	}

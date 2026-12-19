@@ -300,12 +300,6 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PolicyDAG"
-        "201":
-          description: Policy DAG created
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/PolicyDAG"
         "400":
           $ref: "#/components/responses/BadRequest"
         "401":
@@ -367,12 +361,6 @@ paths:
       responses:
         "201":
           description: Trusted key registered
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/TrustedKey"
-        "201":
-          description: Trusted key created
           content:
             application/json:
               schema:
@@ -847,6 +835,12 @@ components:
         - prev_checksum
         - checksum
       properties:
+        decision_sha256:
+          type: string
+          description: SHA-256 of the signature verdict, key and policy decision when available.
+        result_sha256:
+          type: string
+          description: SHA-256 binding the job identity, manifest and result metadata to this checkpoint. Absent on legacy checkpoints.
         seq:
           type: integer
         from:

@@ -95,6 +95,7 @@ type OfflineReceipt struct {
 // StateRecord persists the authoritative state of a signed webhook pipeline in
 // the gootrjberg_core_f03_state_f03 entity table.
 type StateRecord struct {
+	DeliveryBinding      string             `json:"delivery_binding,omitempty"`
 	TransitionSHA256     string             `json:"transition_sha256,omitempty"`
 	ID                   string             `json:"id"`
 	TenantID             string             `json:"tenant_id"`
@@ -446,6 +447,7 @@ func validateExtraHeaders(headers map[string]string) error {
 	if len(headers) > MaxExtraHeaders {
 		return fmt.Errorf("extra_headers exceeds maximum of %d entries: %w", MaxExtraHeaders, ErrInvalidSchema)
 	}
+	seen := make(map[string]bool, len(headers))
 	for k, v := range headers {
 		if hasControlCRLFNul(k) || hasControlCRLFNul(v) {
 			return fmt.Errorf("extra_headers contains disallowed control characters: %w", ErrInvalidSchema)
@@ -454,6 +456,11 @@ func validateExtraHeaders(headers map[string]string) error {
 		if trimmedKey == "" || len(trimmedKey) > maxHeaderKeyLen {
 			return fmt.Errorf("extra_headers key length invalid: %w", ErrInvalidSchema)
 		}
+		canonical := strings.ToLower(trimmedKey)
+		if seen[canonical] || trimmedKey != k {
+			return fmt.Errorf("duplicate or padded header name: %w", ErrInvalidSchema)
+		}
+		seen[canonical] = true
 		if !isValidHeaderName(trimmedKey) {
 			return fmt.Errorf("extra_headers key %q is invalid: %w", trimmedKey, ErrInvalidSchema)
 		}

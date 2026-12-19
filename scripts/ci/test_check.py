@@ -61,6 +61,18 @@ class GateTests(unittest.TestCase):
         self.assertTrue(check.SUPPRESS.search('t.Skip("disabled")'))
         self.assertTrue(check.UNFINISHED.search('panic("not implemented")'))
 
+    def test_duplicate_api_and_workflow_keys(self):
+        for raw, workflow in [
+            ('responses: {"201": first, "201": second}', False),
+            ("jobs:\n  build:\n    steps: []\n    steps: []", True),
+            ("{on: {pull_request: {}}, on: {push: {}}}", True),
+        ]:
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "duplicate YAML key"):
+                check.load_unique_yaml(raw, workflow=workflow)
+        self.assertEqual(check.load_unique_yaml("on: [pull_request]", workflow=True),
+                         {"on": ["pull_request"]})
+        self.assertEqual(check.load_unique_yaml('{"a":{"201":1},"b":{"201":2}}')["b"]["201"], 2)
+
     def test_contract(self):
         example = {"paths":{"/merge":{"post":{"responses":{"200":{}}}}}}
         check.compare_api(example,example)

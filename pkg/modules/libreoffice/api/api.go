@@ -32,6 +32,9 @@ var (
 	// formats option.
 	ErrInvalidPdfFormats = errors.New("invalid PDF formats")
 
+	// ErrStartFailed means the converter failed its readiness exchange before receiving a document.
+	ErrStartFailed = errors.New("LibreOffice did not load within the start timeout")
+
 	// ErrLoadFailed happens when LibreOffice cannot load the document: it is
 	// corrupted, its extension does not match its format, or it is encrypted
 	// and no password was given.

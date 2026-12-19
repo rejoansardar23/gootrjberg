@@ -550,6 +550,15 @@ func (s *StateStore) CreateOrGetIdempotent(
 	nodeID, correlationID string,
 	now time.Time,
 ) (*StateRecord, bool, error) {
+	return s.createOrGet(tenantID, idempotencyKey, webhookURLRedacted, method, keyID, payloadSHA256, payloadBytes, nodeID, correlationID, now, "")
+}
+
+func (s *StateStore) createOrGet(
+	tenantID, idempotencyKey, webhookURLRedacted, method, keyID, payloadSHA256 string,
+	payloadBytes int,
+	nodeID, correlationID string,
+	now time.Time, binding string,
+) (*StateRecord, bool, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -559,7 +568,8 @@ func (s *StateStore) CreateOrGetIdempotent(
 		if exists {
 			samePayload := subtle.ConstantTimeCompare([]byte(existing.PayloadSHA256), []byte(payloadSHA256)) == 1
 			sameTarget := existing.WebhookURLRedacted == webhookURLRedacted && existing.Method == method
-			if !samePayload || !sameTarget {
+			sameBinding := subtle.ConstantTimeCompare([]byte(existing.DeliveryBinding), []byte(binding)) == 1
+			if !samePayload || !sameTarget || !sameBinding || existing.KeyID != keyID {
 				return nil, false, fmt.Errorf("idempotency key %q reused with different payload: %w", idempotencyKey, ErrIdempotencyConflict)
 			}
 			return cloneStateRecord(existing), true, nil
@@ -589,6 +599,7 @@ func (s *StateStore) CreateOrGetIdempotent(
 		TenantID:           tenantID,
 		IdempotencyKey:     idempotencyKey,
 		WebhookURLRedacted: webhookURLRedacted,
+		DeliveryBinding:    binding,
 		Method:             method,
 		KeyID:              keyID,
 		PayloadJSON:        summaryBytes,
@@ -637,8 +648,29 @@ func (s *StateStore) Update(rec *StateRecord) error {
 		return fmt.Errorf("pipeline %q not found: %w", rec.ID, ErrNotFound)
 	}
 
+	if err := VerifyAuditChain(rec); err != nil {
+		return err
+	}
+	// Prove the candidate advances from the currently committed transition,
+	// including when multiple deltas are saved in one update.
+	index := len(rec.Deltas) - (rec.StepCount - prev.StepCount)
+	if index < 0 || index >= len(rec.Deltas) || rec.Deltas[index].PreviousChecksum != prev.AuditChecksum ||
+		rec.TenantID != prev.TenantID || rec.IdempotencyKey != prev.IdempotencyKey || rec.DeliveryBinding != prev.DeliveryBinding ||
+		rec.PayloadSHA256 != prev.PayloadSHA256 || !bytes.Equal(rec.PayloadJSON, prev.PayloadJSON) || rec.WebhookURLRedacted != prev.WebhookURLRedacted ||
+		rec.Method != prev.Method || !rec.CreatedAt.Equal(prev.CreatedAt) || rec.CorrelationID != prev.CorrelationID {
+		return fmt.Errorf("stale or unrelated pipeline state: %w", ErrInvalidTransition)
+	}
+	receipts := s.offlineReceipts
+	if rec.Status == StatusDegradedFallback {
+		rc := rec.OfflineReceipt
+		if rc == nil || rc.ReceiptID == "" || rc.TenantID != rec.TenantID || rc.PipelineID != rec.ID || rc.PayloadSHA256 != rec.PayloadSHA256 {
+			return fmt.Errorf("offline receipt identity mismatch: %w", ErrInvalidSchema)
+		}
+		s.appendReceiptLocked(rc)
+	}
 	s.records[rec.ID] = cloneStateRecord(rec)
 	if err := s.persistLocked(); err != nil {
+		s.offlineReceipts = receipts
 		s.records[rec.ID] = prev
 		return fmt.Errorf("persist updated pipeline state: %w", err)
 	}
@@ -672,6 +704,16 @@ func (s *StateStore) AppendOfflineReceipt(receipt *OfflineReceipt) error {
 	defer s.mu.Unlock()
 
 	prev := s.offlineReceipts
+	s.appendReceiptLocked(receipt)
+
+	if err := s.persistLocked(); err != nil {
+		s.offlineReceipts = prev
+		return fmt.Errorf("persist offline receipt: %w", err)
+	}
+	return nil
+}
+
+func (s *StateStore) appendReceiptLocked(receipt *OfflineReceipt) {
 	next := make([]*OfflineReceipt, len(s.offlineReceipts), len(s.offlineReceipts)+1)
 	copy(next, s.offlineReceipts)
 	if len(next) >= s.maxOfflineReceipts {
@@ -680,12 +722,6 @@ func (s *StateStore) AppendOfflineReceipt(receipt *OfflineReceipt) error {
 	copied := *receipt
 	next = append(next, &copied)
 	s.offlineReceipts = next
-
-	if err := s.persistLocked(); err != nil {
-		s.offlineReceipts = prev
-		return fmt.Errorf("persist offline receipt: %w", err)
-	}
-	return nil
 }
 
 // ListOfflineReceipts returns all queued [OfflineReceipt] entries scoped to tenantID.
@@ -1413,7 +1449,11 @@ func (s *Service) HandleCreate(c *echo.Context) error {
 		usedKeyID = s.signer.PrimaryKeyID()
 	}
 
-	rec, replayed, err := s.store.CreateOrGetIdempotent(
+	binding, err := s.signer.deliveryBinding(authCtx.TenantID, usedKeyID, &req)
+	if err != nil {
+		return writeErrorEnvelope(c, http.StatusBadRequest, ErrorEnvelope{Code: ErrorCodeValidationFailed, Message: "invalid webhook signing configuration", CorrelationID: corrID})
+	}
+	rec, replayed, err := s.store.createOrGet(
 		authCtx.TenantID,
 		idempotencyKey,
 		redactedURL,
@@ -1424,6 +1464,7 @@ func (s *Service) HandleCreate(c *echo.Context) error {
 		req.NodeID,
 		corrID,
 		s.now().UTC(),
+		binding,
 	)
 	if err != nil {
 		switch {
@@ -1879,9 +1920,11 @@ func (s *Service) executeDelivery(
 			DegradedFallbackUsed: rec.DegradedFallbackUsed,
 			CorrelationID:        corrID,
 		}
-		_ = s.transitionAndBroadcast(rec, StatusFailed, req.NodeID, msg, map[string]string{
+		if saveErr := s.transitionAndBroadcast(rec, StatusFailed, req.NodeID, msg, map[string]string{
 			"error_code": code,
-		})
+		}); saveErr != nil {
+			return errors.Join(err, saveErr)
+		}
 		return err
 	}
 
@@ -1891,20 +1934,19 @@ func (s *Service) executeDelivery(
 	rec.SignatureTimestamp = result.Timestamp
 
 	if result.DegradedFallback {
-		rec.DegradedFallbackUsed = true
+		if result.OfflineReceipt == nil {
+			return fmt.Errorf("missing fallback receipt: %w", ErrInvalidSchema)
+		}
 		rec.OfflineReceipt = result.OfflineReceipt
+		if err := s.transitionAndBroadcast(rec, StatusDegradedFallback, req.NodeID, "downstream unavailable; queued deterministic offline receipt", map[string]string{
+			"receipt_id": result.OfflineReceipt.ReceiptID,
+		}); err != nil {
+			return err
+		}
 		if s.fallbackCounter != nil {
 			s.fallbackCounter.Add(ctx, 1, metric.WithAttributes(attribute.String("gotenberg.signed_webhook_pipelines.tenant_id", rec.TenantID)))
 		}
-		if err := s.store.AppendOfflineReceipt(result.OfflineReceipt); err != nil {
-			s.logger.ErrorContext(ctx, "append offline fallback receipt failed",
-				slog.String("pipeline_id", rec.ID),
-				slog.Any("error", err),
-			)
-		}
-		return s.transitionAndBroadcast(rec, StatusDegradedFallback, req.NodeID, "downstream unavailable; queued deterministic offline receipt", map[string]string{
-			"receipt_id": result.OfflineReceipt.ReceiptID,
-		})
+		return nil
 	}
 
 	return s.transitionAndBroadcast(rec, StatusDelivered, req.NodeID, "signed webhook delivered", map[string]string{

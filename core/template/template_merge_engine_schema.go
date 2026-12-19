@@ -320,6 +320,7 @@ type MergeManifest struct {
 
 // AuditCheckpoint records a single tamper-evident state transition in a [StateRecord].
 type AuditCheckpoint struct {
+	ResultSHA256   string    `json:"result_sha256,omitempty"`
 	DecisionSHA256 string    `json:"decision_sha256,omitempty"`
 	Seq            int       `json:"seq"`
 	From           JobStatus `json:"from"`

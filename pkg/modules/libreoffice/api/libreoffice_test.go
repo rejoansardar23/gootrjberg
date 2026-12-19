@@ -459,3 +459,13 @@ func TestLibreOfficeProcess_MemoryLimitWatchesConversionsOnly(t *testing.T) {
 		t.Fatal("an idle lok was killed")
 	}
 }
+
+func TestFailedReadinessHandshake(t *testing.T) {
+	p := newLibreOfficeProcess(libreOfficeArguments{binPath: "/opt/libreoffice/program/soffice.bin", lokBinPath: "/bin/false", startTimeout: 2 * time.Second}).(*libreOfficeProcess)
+	logger := slog.New(slog.DiscardHandler)
+	t.Cleanup(func() { _ = p.Stop(logger) })
+	err := p.Start(t.Context(), logger)
+	if !errors.Is(err, ErrStartFailed) || errors.Is(err, ErrLoadFailed) || p.Healthy(logger) {
+		t.Fatalf("failed startup was misclassified: %v", err)
+	}
+}

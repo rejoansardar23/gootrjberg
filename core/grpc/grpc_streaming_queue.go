@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -973,9 +972,13 @@ func dedupKey(tenantID, idempotencyKey, jobID string) string {
 }
 
 func buildCloudEvent(rec *StateRecord, now time.Time) CloudEvent {
+	// Redelivery after a restart must preserve the original event time.
+	if !rec.CreatedAt.IsZero() {
+		now = rec.CreatedAt
+	}
 	var parsedPayload any
 	if rec.PayloadJSON != "" {
-		_ = json.Unmarshal([]byte(rec.PayloadJSON), &parsedPayload)
+		_ = decodePayloadJSON([]byte(rec.PayloadJSON), &parsedPayload)
 	}
 
 	return CloudEvent{

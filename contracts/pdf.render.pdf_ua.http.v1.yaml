@@ -539,7 +539,7 @@ components:
           default: false
         use_r38_router:
           type: boolean
-          description: When true, requests optional R38 AI enrichment with automatic degraded heuristic fallback.
+          description: Request enrichment with a nonempty model ID and summary. A missing or malformed provider result triggers reported offline fallback, or a provider error when fallback is disabled.
           default: false
         min_confidence:
           type: number
