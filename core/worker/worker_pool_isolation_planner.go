@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"maps"
 	"math"
 	"math/bits"
@@ -59,7 +60,7 @@ type QueryMemoryTracker struct {
 	currentBytes      int64
 	peakBytes         int64
 	spillDir          string
-	spillFiles        []string
+	spillFiles        map[string]spillIdentity
 	spilledBytes      int64
 	spillFilesCreated int
 	spillFilesCleaned int
@@ -73,6 +74,11 @@ type QueryPlanner struct {
 	authz        *R22BitmapAuthorizer
 	cursorSecret []byte
 	spillDir     string
+}
+
+type spillIdentity struct {
+	info   os.FileInfo
+	digest []byte
 }
 
 type scoredDoc struct {
@@ -459,6 +465,10 @@ func (idx *FederatedIndex) IndexDocument(doc IndexedDocument) error {
 
 	idx.mu.Lock()
 	if doc.DocID == 0 {
+		if idx.nextDocID == math.MaxUint32 {
+			idx.mu.Unlock()
+			return fmt.Errorf("document ID space exhausted: %w", ErrValidation)
+		}
 		idx.nextDocID++
 		doc.DocID = idx.nextDocID
 	} else {
@@ -503,10 +513,8 @@ func (idx *FederatedIndex) IndexDocument(doc IndexedDocument) error {
 			getOrCreateNestedBitmap(idx.tagBitmaps, stored.TenantID, trimmed).Add(stored.DocID)
 		}
 	}
-	authz := idx.authz
+	idx.authz.Grant(stored.TenantID, stored.DocID, stored.PermissionBits)
 	idx.mu.Unlock()
-
-	authz.Grant(stored.TenantID, stored.DocID, stored.PermissionBits)
 	return nil
 }
 
@@ -659,10 +667,8 @@ func (idx *FederatedIndex) SeedLargeBitmapForBenchmark(tenantID, sourcePool, sta
 	if totalDocs > idx.nextDocID {
 		idx.nextDocID = totalDocs
 	}
-	authz := idx.authz
+	idx.authz.grantBitmap(tenantID, tenantBM)
 	idx.mu.Unlock()
-
-	authz.grantBitmap(tenantID, tenantBM)
 }
 
 func validateIndexedDocument(doc IndexedDocument) error {
@@ -740,6 +746,9 @@ func (t *QueryMemoryTracker) Track(deltaBytes int64) (bool, error) {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
+	if deltaBytes > math.MaxInt64-t.currentBytes {
+		return false, ErrMemoryLimitExceeded
+	}
 	next := max(t.currentBytes+deltaBytes, 0)
 	if next > t.peakBytes {
 		t.peakBytes = next
@@ -784,7 +793,8 @@ func (t *QueryMemoryTracker) SpillHits(hits []FusedHit) (string, error) {
 		return cleanupOnErr(fmt.Errorf("chmod spill file: %w", err))
 	}
 
-	bw := bufio.NewWriter(f)
+	digest := sha256.New()
+	bw := bufio.NewWriter(io.MultiWriter(f, digest))
 	var written int64
 	for _, hit := range hits {
 		raw, marshalErr := json.Marshal(hit)
@@ -807,6 +817,10 @@ func (t *QueryMemoryTracker) SpillHits(hits []FusedHit) (string, error) {
 	if err := f.Sync(); err != nil {
 		return cleanupOnErr(fmt.Errorf("sync spill file: %w", err))
 	}
+	info, err := f.Stat()
+	if err != nil {
+		return cleanupOnErr(fmt.Errorf("stat spill: %w", err))
+	}
 	if err := f.Close(); err != nil {
 		_ = os.Remove(path)
 		return "", fmt.Errorf("close spill file: %w", err)
@@ -816,7 +830,10 @@ func (t *QueryMemoryTracker) SpillHits(hits []FusedHit) (string, error) {
 	t.spilledToDisk = true
 	t.spilledBytes += written
 	t.spillFilesCreated++
-	t.spillFiles = append(t.spillFiles, path)
+	if t.spillFiles == nil {
+		t.spillFiles = make(map[string]spillIdentity)
+	}
+	t.spillFiles[filepath.Clean(path)] = spillIdentity{info: info, digest: digest.Sum(nil)}
 	t.currentBytes = 0
 	t.mu.Unlock()
 
@@ -828,7 +845,16 @@ func (t *QueryMemoryTracker) ReadSpilledHits(path string) ([]FusedHit, error) {
 	if path == "" || HasPathTraversal(path) {
 		return nil, fmt.Errorf("invalid spill path %q: %w", path, ErrPathTraversal)
 	}
+	if t == nil {
+		return nil, ErrValidation
+	}
 	cleanPath := filepath.Clean(path)
+	t.mu.Lock()
+	owned, ok := t.spillFiles[cleanPath]
+	t.mu.Unlock()
+	if !ok || !owned.matches(cleanPath) {
+		return nil, fmt.Errorf("spill not owned by this query: %w", ErrValidation)
+	}
 	f, err := os.Open(cleanPath) //nolint:gosec // G304: path validated against traversal
 	if err != nil {
 		return nil, fmt.Errorf("open spill file: %w", err)
@@ -838,7 +864,12 @@ func (t *QueryMemoryTracker) ReadSpilledHits(path string) ([]FusedHit, error) {
 	}()
 
 	var hits []FusedHit
-	scanner := bufio.NewScanner(f)
+	info, err := f.Stat()
+	if err != nil || !os.SameFile(info, owned.info) || info.Size() != owned.info.Size() {
+		return nil, fmt.Errorf("unexpected spill file: %w", ErrValidation)
+	}
+	digest := sha256.New()
+	scanner := bufio.NewScanner(io.TeeReader(io.LimitReader(f, info.Size()+1), digest))
 	scanner.Buffer(make([]byte, 64*1024), MaxPayloadBytes)
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
@@ -854,7 +885,15 @@ func (t *QueryMemoryTracker) ReadSpilledHits(path string) ([]FusedHit, error) {
 	if err := scanner.Err(); err != nil {
 		return nil, fmt.Errorf("scan spill file: %w", err)
 	}
+	if !hmac.Equal(digest.Sum(nil), owned.digest) {
+		return nil, fmt.Errorf("spill contents changed: %w", ErrValidation)
+	}
 	return hits, nil
+}
+
+func (s spillIdentity) matches(path string) bool {
+	info, err := os.Lstat(path)
+	return err == nil && info.Mode().IsRegular() && os.SameFile(s.info, info)
 }
 
 // Cleanup removes all created spill files and returns the final [SpillMetrics].
@@ -865,7 +904,13 @@ func (t *QueryMemoryTracker) Cleanup() SpillMetrics {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	for _, p := range t.spillFiles {
+	for p, owned := range t.spillFiles {
+		if !owned.matches(p) {
+			if _, err := os.Lstat(p); errors.Is(err, os.ErrNotExist) {
+				t.spillFilesCleaned++
+			}
+			continue
+		}
 		if err := os.Remove(p); err == nil || errors.Is(err, os.ErrNotExist) {
 			t.spillFilesCleaned++
 		}
@@ -915,6 +960,10 @@ func (p *QueryPlanner) Plan(req *QueryRequest) (*QueryPlan, *RoaringBitmap, erro
 	}
 
 	candidates, r22Mode := p.authz.PreFilterBitmap(req.TenantID, req.ZedToken, req.RequiredPermission)
+	if r22Mode == r22ModeZedSnapshot {
+		current, _ := p.authz.PreFilterBitmap(req.TenantID, "", req.RequiredPermission)
+		candidates = candidates.And(current)
+	}
 
 	p.index.mu.RLock()
 	if tenantBM, ok := p.index.tenantBitmaps[req.TenantID]; ok {
@@ -1154,9 +1203,27 @@ func (p *QueryPlanner) rankPage(ctx context.Context, req *QueryRequest, plan *Qu
 	}
 	matched := 0
 	tokens := tokenizeQuery(req.QueryText)
+	// Grants and document content may have changed since the plan was built.
+	// Read both under the same lock order used by IndexDocument.
+	p.authz.mu.RLock()
+	allowed := p.authz.tenantDocs[req.TenantID]
+	snapshot := p.authz.zedSnapshots[req.TenantID][req.ZedToken]
+	var permissions []*RoaringBitmap
+	for mask := req.RequiredPermission; mask != 0; mask &= mask - 1 {
+		bit := bits.TrailingZeros64(mask)
+		permissions = append(permissions, p.authz.permBitmaps[req.TenantID][uint8(bit&63)])
+	}
 	candidates.ForEach(func(id uint32) bool {
 		if ctx.Err() != nil {
 			return false
+		}
+		if allowed == nil || !allowed.Contains(id) || (snapshot != nil && !snapshot.Contains(id)) {
+			return true
+		}
+		for _, perm := range permissions {
+			if perm == nil || !perm.Contains(id) {
+				return true
+			}
 		}
 		doc, ok := p.index.docs[id]
 		if !ok || doc.TenantID != req.TenantID || !matchesResidualPredicates(doc, plan.ResidualPredicates) {
@@ -1174,6 +1241,7 @@ func (p *QueryPlanner) rankPage(ctx context.Context, req *QueryRequest, plan *Qu
 		}
 		return true
 	})
+	p.authz.mu.RUnlock()
 	if err := ctx.Err(); err != nil {
 		return nil, 0, fmt.Errorf("query scan canceled: %w", err)
 	}
