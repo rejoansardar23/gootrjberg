@@ -1099,7 +1099,7 @@ func isImmediateUnavailableError(err error) bool {
 		return false
 	}
 	var exitErr *exec.ExitError
-	if errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) || errors.As(err, &exitErr) {
+	if errors.Is(err, libreofficeapi.ErrStartFailed) || errors.Is(err, os.ErrNotExist) || errors.Is(err, exec.ErrNotFound) || errors.As(err, &exitErr) {
 		return true
 	}
 	msg := strings.ToLower(err.Error())

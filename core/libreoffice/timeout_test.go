@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 	"strings"
 	"testing"
 	"time"
 
 	litho "github.com/rejoansardar23/vendor-gootenberg-litho/pkg/pdf"
+
+	libreofficeapi "github.com/rejoansardar23/gootrjberg/v9/pkg/modules/libreoffice/api"
 )
 
 func TestConverterDeadlineLeavesTimeForSummary(t *testing.T) {
@@ -56,5 +59,21 @@ func TestFallbackRetainsDocumentOrderAndLongNames(t *testing.T) {
 	page, err := reader.ExtractText(t.Context(), 1)
 	if err != nil || !strings.Contains(page, long) || strings.Index(page, long) >= strings.Index(page, "a.docx") {
 		t.Fatalf("missing or reordered document names: %q, %v", page, err)
+	}
+}
+
+func TestFailedStartupReservesImmediateFallback(t *testing.T) {
+	backend := &stubBackend{convertFn: func(context.Context, *slog.Logger, *ConvertRequest) ([]byte, error) {
+		return nil, classifyLibreOfficeConversionError("input.docx", errors.Join(libreofficeapi.ErrStartFailed, io.EOF))
+	}}
+	a := NewResilientAdapter(backend, nil, AdapterConfig{EnableFallback: true, MaxRetries: 3})
+	defer a.Close()
+	req := &ConvertRequest{Documents: []DocumentInput{makeValidDoc("input.docx", "invoice")}}
+	result, err := a.Convert(t.Context(), req, "offline")
+	if err != nil || !result.DegradedFallback || result.Attempts != 1 || backend.calls.Load() != 1 || !bytes.HasPrefix(result.PDFBytes, []byte("%PDF-")) {
+		t.Fatalf("expected immediate fallback after a failed readiness exchange, attempts=%d, error=%v", backend.calls.Load(), err)
+	}
+	if isImmediateUnavailableError(classifyLibreOfficeConversionError("bad.docx", libreofficeapi.ErrLoadFailed)) {
+		t.Error("bad input must remain a document error")
 	}
 }
