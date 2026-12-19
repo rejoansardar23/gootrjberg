@@ -34,13 +34,13 @@ def aggregate(needs):
 # Match roadmap packages to their actual API and executable regressions.
 # A directory, coverage percentage or unrelated contract is not evidence.
 FEATURES = {
-    "chromium": ("chromium-pdf-a-2b", "TestRenderDeadlineFallback TestService_AuthRBACAndCrossTenantIDOR TestSLA_ControlOperationLatencyAndThroughput"),
-    "libreoffice": ("libreoffice-office-to-pdf", "TestMergeOrderOnCacheHit TestFallbackPDFContentAndConformance TestCrossTenantIDORIsolation TestBatchTurnaroundP95SLA"),
-    "signed": ("signed-webhook-pipelines", "TestWebhookIntermediateChecksum TestInitialSyncBeforeLiveEvents TestCrossTenantIDORAllEndpoints TestSLA_50ConcurrentWebSocketSessions"),
-    "pdf-ua": ("pdf-ua-accessibility", "TestUnverifiableSourceSpan TestHTTPService_CrossTenantIDOR TestSLA_SchemaComplianceAndLatencyBudgets"),
-    "template": ("template-merge-engine", "TestTemplateReservationRollback TestTemplateMergeAuditResult TestTemplateArtifactWriteFailureKeepsPendingState TestCrossTenantIDORIsolation TestSLALatencyBudgets"),
-    "worker": ("worker-pool-isolation", "TestQuerySortBudget TestBoundedRankingMatchesFullRanking TestFlightTicketAndTenantIsolation"),
-    "grpc": ("grpc-streaming", "TestRetryFullQueue TestEndToEndHTTPAuthIDORAndAll7Routes TestHighThroughputSchedulerSLA"),
+    "chromium": ("chromium-pdf-a-2b", "TestRenderDeadlineFallback TestService_AuthRBACAndCrossTenantIDOR TestSLA_ControlOperationLatencyAndThroughput TestRetryStillEnforcesIdentityAndCanonicalPayload TestSummaryResourcesKeepJobsSeparate"),
+    "libreoffice": ("libreoffice-office-to-pdf", "TestMergeOrderOnCacheHit TestFallbackPDFContentAndConformance TestCrossTenantIDORIsolation TestBatchTurnaroundP95SLA TestConverterDeadlineLeavesTimeForSummary TestFallbackRespectsCancelledCaller TestFallbackRetainsDocumentOrderAndLongNames TestFailedStartupReservesImmediateFallback"),
+    "signed": ("signed-webhook-pipelines", "TestWebhookIntermediateChecksum TestInitialSyncBeforeLiveEvents TestCrossTenantIDORAllEndpoints TestSLA_50ConcurrentWebSocketSessions TestReplayBoundToDeliveryAcrossRestart TestStateStoreRejectsRollbackAndPersistsReceiptAtomically"),
+    "pdf-ua": ("pdf-ua-accessibility", "TestUnverifiableSourceSpan TestHTTPService_CrossTenantIDOR TestSLA_SchemaComplianceAndLatencyBudgets TestOnlyValidProviderResponsesCountAsHybrid TestRequestedRouterMissing TestCommittedResultEndsProgressStream TestHTTPService_EndToEnd_ClientIDORAndSSE"),
+    "template": ("template-merge-engine", "TestTemplateReservationRollback TestTemplateMergeAuditResult TestTemplateArtifactWriteFailureKeepsPendingState TestCrossTenantIDORIsolation TestSLALatencyBudgets TestRejectedMergeDoesNotPoisonRetry TestFailedMergeReplayPreserves503 TestTemplateArtifactSubstitutionAcrossRestart"),
+    "worker": ("worker-pool-isolation", "TestQuerySortBudget TestBoundedRankingMatchesFullRanking TestFlightTicketAndTenantIsolation TestQueryRechecksEntitlementBeforeRanking TestSpillLifecycle TestIndexIDExhaustion"),
+    "grpc": ("grpc-streaming", "TestRetryFullQueue TestEndToEndHTTPAuthIDORAndAll7Routes TestHighThroughputSchedulerSLA TestDistinctNumericOrders TestPermanentFailureReplay TestRetryEventContinuity TestUncommittedDeliveryIsNotSuccess"),
 }
 
 
@@ -169,6 +169,28 @@ def check_workflow(workflow):
                 require(re.search("@[0-9a-f]{40}$",step["uses"]),f"{name}: unpinned action")
 
 
+def load_unique_yaml(raw, *, workflow=False):
+    """Reject shadowed response codes or jobs before conversion to a dict."""
+    import yaml
+
+    # Preserve literal workflow keys such as 'on'. Use typed values for OpenAPI.
+    base = yaml.BaseLoader if workflow else yaml.SafeLoader
+
+    class UniqueLoader(base):
+        def construct_mapping(self, node, deep=False):
+            seen = set()
+            for key_node, _ in node.value:
+                key = self.construct_object(key_node, deep=False)
+                require(isinstance(key, (str, int, float, bool, type(None))),
+                        f"invalid YAML key at line {key_node.start_mark.line + 1}")
+                require(key not in seen,
+                        f"duplicate YAML key {key!r} at line {key_node.start_mark.line + 1}")
+                seen.add(key)
+            return super().construct_mapping(node, deep=deep)
+
+    return yaml.load(raw, Loader=UniqueLoader)
+
+
 def policy(base):
     import yaml
     from openapi_spec_validator import validate
@@ -197,7 +219,7 @@ def policy(base):
     require(not migrations, "a database change needs a reviewed engine-specific up/down/up CI gate before merge")
     routes = set()
     for p in sorted(Path("contracts").glob("*.y*ml")):
-        doc = yaml.safe_load(p.read_text())
+        doc = load_unique_yaml(p.read_text())
         require(doc.get("openapi") and doc.get("paths"), f"empty contract {p}")
         local_refs(doc)
         validate(doc)
@@ -216,7 +238,7 @@ def policy(base):
                 require(scenario.is_file() and "cross-tenant" in scenario.read_text().lower(), f"missing isolation scenario for {pkg}")
     for name in ["docs/TESTING.md","AGENTS.md","CONTRIBUTING.md",".github/pull_request_template.md",".github/CODEOWNERS"]:
         require(Path(name).is_file(), f"missing {name}")
-    workflow = yaml.load(Path(".github/workflows/continuous-integration.yml").read_text(), Loader=yaml.BaseLoader)
+    workflow = load_unique_yaml(Path(".github/workflows/continuous-integration.yml").read_text(), workflow=True)
     check_workflow(workflow)
     print("Source and workflow policy passed")
 
