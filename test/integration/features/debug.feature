@@ -18,7 +18,7 @@ Feature: /debug
         "version": "{version}",
         "timezone": "UTC",
         "architecture": "ignore",
-        "modules": ["api", "chromium", "libreoffice", "libreoffice-api", "pdf", "webhook"],
+        "modules": ["api", "chromium", "libreoffice", "libreoffice-api", "pdf", "webhook", "worker_pool_isolation"],
         "modules_additional_data": {
           "chromium": {
             "version": "ignore"
@@ -128,7 +128,7 @@ Feature: /debug
         "version": "{version}",
         "timezone": "America/New_York",
         "architecture": "ignore",
-        "modules": ["api", "chromium", "libreoffice", "libreoffice-api", "pdf", "webhook"],
+        "modules": ["api", "chromium", "libreoffice", "libreoffice-api", "pdf", "webhook", "worker_pool_isolation"],
         "modules_additional_data": {
           "chromium": {
             "version": "ignore"

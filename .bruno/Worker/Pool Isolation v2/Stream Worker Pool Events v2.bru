@@ -1,0 +1,20 @@
+meta {
+  name: Stream Worker Pool Events v2
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/worker-pool-isolation/{{jobId}}/events
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-Tenant-ID: {{tenantId}}
+  Accept: text/event-stream
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}

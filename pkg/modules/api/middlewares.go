@@ -460,6 +460,15 @@ func basicAuthMiddleware(username, password string) echo.MiddlewareFunc {
 // Both paths use an OTEL-instrumented HTTP client, so the JWKS and discovery
 // fetches produce client spans.
 func (a *Api) buildOidcVerifier() (*oidc.IDTokenVerifier, error) {
+	return NewOIDCVerifier(a.oidcIssuer, a.oidcAudience, a.oidcJwksUrl)
+}
+
+// NewOIDCVerifier constructs the same issuer- and audience-bound verifier
+// for both the Echo middleware and modules with independent gRPC listeners.
+func NewOIDCVerifier(issuer, audience, jwksURL string) (*oidc.IDTokenVerifier, error) {
+	if issuer == "" || audience == "" {
+		return nil, errors.New("OIDC issuer and audience are required")
+	}
 	httpClient := &http.Client{
 		Timeout:   10 * time.Second,
 		Transport: otelhttp.NewTransport(http.DefaultTransport),
@@ -467,18 +476,18 @@ func (a *Api) buildOidcVerifier() (*oidc.IDTokenVerifier, error) {
 	ctx := oidc.ClientContext(context.Background(), httpClient)
 
 	cfg := &oidc.Config{
-		ClientID:             a.oidcAudience,
+		ClientID:             audience,
 		SupportedSigningAlgs: []string{oidc.RS256, oidc.ES256},
 	}
 
-	if a.oidcJwksUrl != "" {
-		keySet := oidc.NewRemoteKeySet(ctx, a.oidcJwksUrl)
-		return oidc.NewVerifier(a.oidcIssuer, keySet, cfg), nil
+	if jwksURL != "" {
+		keySet := oidc.NewRemoteKeySet(ctx, jwksURL)
+		return oidc.NewVerifier(issuer, keySet, cfg), nil
 	}
 
-	provider, err := oidc.NewProvider(ctx, a.oidcIssuer)
+	provider, err := oidc.NewProvider(ctx, issuer)
 	if err != nil {
-		return nil, fmt.Errorf("discover OIDC provider '%s': %w", a.oidcIssuer, err)
+		return nil, fmt.Errorf("discover OIDC provider '%s': %w", issuer, err)
 	}
 
 	return provider.Verifier(cfg), nil

@@ -1,0 +1,19 @@
+meta {
+  name: Get Worker Pool Stats v2
+  type: http
+  seq: 5
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/worker-pool-isolation/pools
+  body: none
+  auth: bearer
+}
+
+headers {
+  X-Tenant-ID: {{tenantId}}
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}

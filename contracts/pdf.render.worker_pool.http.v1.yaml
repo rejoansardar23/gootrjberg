@@ -1,0 +1,681 @@
+openapi: 3.1.0
+info:
+  title: Gootrjberg Worker Pool Isolation API (R01-F06)
+  version: 2026-01-v2
+  description: >-
+    Cross-Source Indexing, Federation & Query Engine for Worker Pool Isolation
+    (OWN-01 / contracts.pdf.render.http.v1). Supports tenant-isolated worker
+    pools, cost-based predicate pushdown, Reciprocal Rank Fusion (RRF), R22
+    pre-filter bitmap intersection, 512 MiB per-query memory ceiling with 0o600
+    spill-to-disk, REST Cursor pagination, GraphQL queries, custom HTTP
+    binary-batch streaming, and CloudEvents 1.0 SSE progress streams.
+    For standard Arrow Flight DoGet, configure worker-pool-isolation-flight-addr
+    on loopback. Supply the completed REST job ID as the ticket bytes and the
+    same bearer metadata. The result column hit_json contains one UTF-8 JSON
+    record per hit. The HTTP /stream endpoint uses a separate framing protocol.
+servers:
+  - url: http://localhost:3000
+    description: Local Gootrjberg server
+security:
+  - bearerAuth: []
+paths:
+  /api/v2/gootrjberg/worker-pool-isolation:
+    post:
+      operationId: createWorkerPoolQuery
+      summary: Execute or enqueue a federated worker-pool query with cursor pagination
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/CorrelationID"
+        - $ref: "#/components/parameters/ZedToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Synchronous query completed (or idempotent replay)
+          headers:
+            X-Idempotency-Replayed:
+              schema:
+                type: string
+            X-Query-Plan-Checksum:
+              schema:
+                type: string
+            X-Spill-To-Disk-Used:
+              schema:
+                type: string
+            X-Correlation-ID:
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateQueryResponse"
+        "202":
+          description: Asynchronous federated query accepted
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateQueryResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v2/gootrjberg/worker-pool-isolation/{id}:
+    get:
+      operationId: getWorkerPoolJob
+      summary: Retrieve tenant-isolated state record (gootrjberg_core_f06_state_f06)
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/TenantID"
+      responses:
+        "200":
+          description: State record found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v2/gootrjberg/worker-pool-isolation/{id}/events:
+    get:
+      operationId: streamWorkerPoolEvents
+      summary: Stream CloudEvents 1.0 progress events via SSE
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/TenantID"
+        - name: Last-Event-ID
+          in: header
+          required: false
+          schema:
+            type: string
+      responses:
+        "200":
+          description: Server-Sent Events stream of com.signet.r01.worker_pool_isolation.v1
+          content:
+            text/event-stream:
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+  /api/v2/gootrjberg/worker-pool-isolation/graphql:
+    post:
+      operationId: graphqlWorkerPoolQuery
+      summary: Execute tenant-isolated GraphQL federated query
+      parameters:
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/ZedToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/GraphQLRequest"
+      responses:
+        "200":
+          description: GraphQL response envelope
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/GraphQLResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v2/gootrjberg/worker-pool-isolation/stream:
+    post:
+      operationId: streamWorkerPoolBatch
+      summary: Custom length-prefixed binary batch stream of fused hits
+      parameters:
+        - $ref: "#/components/parameters/TenantID"
+        - $ref: "#/components/parameters/ZedToken"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/QueryRequest"
+      responses:
+        "200":
+          description: Length-prefixed Custom binary record batch stream
+          headers:
+            X-Query-Plan-Checksum:
+              schema:
+                type: string
+            X-Spill-To-Disk-Used:
+              schema:
+                type: string
+          content:
+            application/vnd.apache.arrow.stream+x-gootrjberg-batch:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+  /api/v2/gootrjberg/worker-pool-isolation/index:
+    post:
+      operationId: indexWorkerPoolDocuments
+      summary: Index documents into tenant-isolated roaring bitmap shards
+      parameters:
+        - $ref: "#/components/parameters/TenantID"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/IndexBatchRequest"
+      responses:
+        "201":
+          description: Documents indexed
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  tenant_id:
+                    type: string
+                  indexed_count:
+                    type: integer
+                  total_documents:
+                    type: integer
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v2/gootrjberg/worker-pool-isolation/pools:
+    get:
+      operationId: getWorkerPoolStats
+      summary: Retrieve live tenant-scoped worker pool isolation statistics
+      parameters:
+        - $ref: "#/components/parameters/TenantID"
+      responses:
+        "200":
+          description: Worker pool statistics
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PoolStats"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: false
+      schema:
+        type: string
+        maxLength: 128
+    TenantID:
+      name: X-Tenant-ID
+      in: header
+      required: false
+      schema:
+        type: string
+    CorrelationID:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      schema:
+        type: string
+    ZedToken:
+      name: X-Zed-Token
+      in: header
+      required: false
+      schema:
+        type: string
+    JobID:
+      name: id
+      in: path
+      required: true
+      schema:
+        type: string
+  responses:
+    BadRequest:
+      description: Validation failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Unauthorized:
+      description: Missing or invalid credentials
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Forbidden:
+      description: Insufficient role or cross-tenant IDOR denied
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: Resource not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Conflict:
+      description: Idempotency key reused with different payload digest
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    PayloadTooLarge:
+      description: Request payload exceeds 16 MiB limit
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    TooManyRequests:
+      description: Tenant concurrency quota or backpressure limit reached
+      headers:
+        Retry-After:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ServiceUnavailable:
+      description: Worker pool unavailable and fallback disabled
+      headers:
+        Retry-After:
+          schema:
+            type: string
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required: [code, message, retryable, degraded_fallback_used]
+      properties:
+        code:
+          type: string
+        message:
+          type: string
+        retryable:
+          type: boolean
+        degraded_fallback_used:
+          type: boolean
+        correlation_id:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+    PredicateFilter:
+      type: object
+      required: [field, operator, value]
+      properties:
+        field:
+          type: string
+          enum:
+            [
+              status,
+              source_pool,
+              tag,
+              stage_op,
+              created_at_unix,
+              payload_bytes,
+              score,
+            ]
+        operator:
+          type: string
+          enum: [eq, in, gte, lte, contains]
+        value:
+          type: string
+    QueryRequest:
+      type: object
+      properties:
+        schema_version:
+          type: string
+          default: "2026-01-v2"
+        tenant_id:
+          type: string
+        query_text:
+          type: string
+        sources:
+          type: array
+          items:
+            type: string
+        filters:
+          type: array
+          items:
+            $ref: "#/components/schemas/PredicateFilter"
+        zed_token:
+          type: string
+        required_permission:
+          type: integer
+        limit:
+          type: integer
+          minimum: 1
+          maximum: 500
+          default: 50
+        cursor:
+          type: string
+        rrf_k:
+          type: number
+          default: 60
+        memory_budget_bytes:
+          type: integer
+          maximum: 536870912
+        async:
+          type: boolean
+        force_fallback:
+          type: boolean
+    QueryPlan:
+      type: object
+      properties:
+        plan_checksum:
+          type: string
+        estimated_cost:
+          type: number
+        candidate_count:
+          type: integer
+        pushed_predicates:
+          type: array
+          items:
+            $ref: "#/components/schemas/PredicateFilter"
+        residual_predicates:
+          type: array
+          items:
+            $ref: "#/components/schemas/PredicateFilter"
+        selected_sources:
+          type: array
+          items:
+            type: string
+        r22_filter_mode:
+          type: string
+          enum: [zed_token_bitmap, local_rbac_bitmap]
+        zed_token:
+          type: string
+        rrf_k:
+          type: number
+        spill_threshold_bytes:
+          type: integer
+        planned_at:
+          type: string
+          format: date-time
+    SpillMetrics:
+      type: object
+      properties:
+        memory_ceiling_bytes:
+          type: integer
+        peak_memory_bytes:
+          type: integer
+        spilled_to_disk:
+          type: boolean
+        spilled_bytes:
+          type: integer
+        spill_files_created:
+          type: integer
+        spill_files_cleaned:
+          type: integer
+    FusedHit:
+      type: object
+      properties:
+        doc_id:
+          type: integer
+        external_id:
+          type: string
+        tenant_id:
+          type: string
+        source_pool:
+          type: string
+        status:
+          type: string
+        stage_op:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        rrf_score:
+          type: number
+        source_ranks:
+          type: object
+          additionalProperties:
+            type: integer
+        payload_bytes:
+          type: integer
+        created_at_unix:
+          type: integer
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+    QueryResult:
+      type: object
+      properties:
+        plan:
+          $ref: "#/components/schemas/QueryPlan"
+        hits:
+          type: array
+          items:
+            $ref: "#/components/schemas/FusedHit"
+        total_matched:
+          type: integer
+        next_cursor:
+          type: string
+        has_more:
+          type: boolean
+        spill:
+          $ref: "#/components/schemas/SpillMetrics"
+        backend_used:
+          type: string
+        degraded_fallback_used:
+          type: boolean
+        duration_us:
+          type: integer
+    AuditCheckpoint:
+      type: object
+      properties:
+        seq:
+          type: integer
+        from:
+          type: string
+        to:
+          type: string
+        timestamp:
+          type: string
+          format: date-time
+        detail:
+          type: string
+        prev_checksum:
+          type: string
+        checksum:
+          type: string
+    StateRecord:
+      type: object
+      properties:
+        id:
+          type: string
+        entity:
+          type: string
+          const: gootrjberg_core_f06_state_f06
+        tenant_id:
+          type: string
+        idempotency_key:
+          type: string
+        payload_sha256:
+          type: string
+        status:
+          type: string
+          enum:
+            [queued, planning, executing, completed, degraded_completed, failed]
+        payload_json:
+          type: string
+        plan_checksum:
+          type: string
+        cursor_token:
+          type: string
+        spill_metrics:
+          $ref: "#/components/schemas/SpillMetrics"
+        result:
+          $ref: "#/components/schemas/QueryResult"
+        backend_used:
+          type: string
+        degraded_fallback_used:
+          type: boolean
+        audit_checksum:
+          type: string
+        step_count:
+          type: integer
+        checkpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditCheckpoint"
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: string
+          format: date-time
+    CreateQueryResponse:
+      type: object
+      properties:
+        record:
+          $ref: "#/components/schemas/StateRecord"
+        events_url:
+          type: string
+        stream_url:
+          type: string
+        idempotency_replayed:
+          type: boolean
+    GraphQLRequest:
+      type: object
+      required: [query]
+      properties:
+        query:
+          type: string
+        operationName:
+          type: string
+        variables:
+          type: object
+          additionalProperties: true
+    GraphQLResponse:
+      type: object
+      properties:
+        data:
+          type: object
+          additionalProperties: true
+        errors:
+          type: array
+          items:
+            type: object
+            properties:
+              message:
+                type: string
+              extensions:
+                type: object
+                additionalProperties: true
+    IndexedDocument:
+      type: object
+      required: [external_id, source_pool, status]
+      properties:
+        doc_id:
+          type: integer
+        external_id:
+          type: string
+        tenant_id:
+          type: string
+        source_pool:
+          type: string
+        status:
+          type: string
+        stage_op:
+          type: string
+        tags:
+          type: array
+          items:
+            type: string
+        score:
+          type: number
+        payload_bytes:
+          type: integer
+        created_at_unix:
+          type: integer
+        permission_bits:
+          type: integer
+        attributes:
+          type: object
+          additionalProperties:
+            type: string
+    IndexBatchRequest:
+      type: object
+      required: [documents]
+      properties:
+        schema_version:
+          type: string
+          default: "2026-01-v2"
+        documents:
+          type: array
+          items:
+            $ref: "#/components/schemas/IndexedDocument"
+    PoolStats:
+      type: object
+      properties:
+        global_in_flight:
+          type: integer
+        global_capacity:
+          type: integer
+        tenant_in_flight:
+          type: object
+          additionalProperties:
+            type: integer
+        tenant_quota:
+          type: integer
+        circuit_state:
+          type: string
+        indexed_documents:
+          type: integer
