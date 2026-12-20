@@ -1,0 +1,24 @@
+meta {
+  name: Get Office to PDF v2 Job Status
+  type: http
+  seq: 2
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/libreoffice-office-to-pdf/{{jobId}}
+  body: none
+  auth: none
+}
+
+headers {
+  X-Tenant-ID: {{tenantId}}
+  ~X-Tenant-Role: render:read
+  Authorization: Bearer {{bearerToken}}
+  ~Gotenberg-Trace: {{traceId}}
+}
+
+docs {
+  Fetches the current `StateRecord` for an Office-to-PDF v2 conversion job.
+
+  Requires the same `X-Tenant-ID` that created the job. Requests from a different tenant return `403 Forbidden`.
+}

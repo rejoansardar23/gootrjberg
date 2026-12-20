@@ -1,0 +1,26 @@
+meta {
+  name: Stream Office to PDF v2 Job Events
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/libreoffice-office-to-pdf/{{jobId}}/events
+  body: none
+  auth: none
+}
+
+headers {
+  Accept: text/event-stream
+  X-Tenant-ID: {{tenantId}}
+  ~X-Tenant-Role: render:read
+  ~Last-Event-ID: {{lastEventId}}
+  Authorization: Bearer {{bearerToken}}
+  ~Gotenberg-Trace: {{traceId}}
+}
+
+docs {
+  Streams CloudEvents (`com.signet.r01.libreoffice_office_to_pdf.v1`) over Server-Sent Events (`text/event-stream`) for an Office-to-PDF v2 job.
+
+  Enable `Last-Event-ID` to resume streaming after a disconnect without missing earlier checkpoints.
+}
