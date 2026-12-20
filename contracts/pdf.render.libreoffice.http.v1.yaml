@@ -1,0 +1,843 @@
+openapi: 3.1.0
+info:
+  title: Gootrjberg LibreOffice Office-to-PDF v2 API
+  version: 1.0.0
+  summary: OWN-01 contracts.pdf.render.http.v1 specification for LibreOffice Office-to-PDF v2.
+  description: >
+    HTTP, Server-Sent Events (SSE), and gRPC streaming contract for Feature R01-F02
+    (LibreOffice Office-to-PDF v2) under contract ID contracts.pdf.render.http.v1
+    (OWN-01). Supports tenant isolation, idempotent submission, CloudEvents progress
+    streaming, and SHA-256 verified PDF artifact retrieval.
+  contact:
+    name: Gootrjberg Platform Team
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+tags:
+  - name: OfficeToPDF
+    description: LibreOffice Office-to-PDF v2 conversion, status, streaming, and artifact download endpoints.
+security:
+  - bearerAuth: []
+paths:
+  /api/v2/gootrjberg/libreoffice-office-to-pdf:
+    post:
+      operationId: submitOfficeToPDF
+      summary: Submit Office documents for PDF conversion
+      description: >
+        Validates the tenant, idempotency key, document payloads, and conversion options,
+        then executes a LibreOffice Office-to-PDF conversion synchronously (200) or
+        asynchronously (202) with events_url and artifact_url.
+      tags:
+        - OfficeToPDF
+      parameters:
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleWrite"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ConvertRequest"
+      responses:
+        "200":
+          description: Conversion completed synchronously or idempotent replay returned an existing job.
+          headers:
+            X-Idempotency-Replayed:
+              description: Indicates whether the response was replayed from a previous request with the same Idempotency-Key ("true" or "false").
+              required: false
+              schema:
+                type: string
+                enum:
+                  - "true"
+                  - "false"
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "202":
+          description: Conversion accepted for asynchronous processing with events_url and artifact_url.
+          headers:
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: "#/components/schemas/StateRecord"
+                  - type: object
+                    required:
+                      - events_url
+                      - artifact_url
+                    properties:
+                      events_url:
+                        type: string
+                        format: uri-reference
+                        description: Relative or absolute URL to the job SSE event stream.
+                      artifact_url:
+                        type: string
+                        format: uri-reference
+                        description: Relative or absolute URL to download the rendered PDF artifact.
+        "400":
+          description: Request payload failed schema validation or specified an unsupported document format.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "401":
+          description: Missing or invalid tenant identity or authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller lacks the render:write role or attempted unauthorized tenant access.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Idempotency-Key was previously used with a different request payload digest.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "413":
+          description: Request payload exceeds MaxPayloadBytes (16 MiB).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          description: Document blocked by macro policy or unsafe archive inspection.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "429":
+          description: Conversion queue backpressure saturated. Retry after backoff.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: LibreOffice runtime circuit breaker is open or lok binary is unavailable.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v2/gootrjberg/libreoffice-office-to-pdf/{id}:
+    get:
+      operationId: getOfficeToPDFJob
+      summary: Get conversion job status and audit checkpoints
+      description: >
+        Returns the current StateRecord for the specified job ID scoped to the requesting tenant.
+      tags:
+        - OfficeToPDF
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleRead"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      responses:
+        "200":
+          description: Job state record retrieved.
+          headers:
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "401":
+          description: Missing or invalid tenant identity or authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller lacks render:read role or job belongs to another tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Job ID does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Service temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v2/gootrjberg/libreoffice-office-to-pdf/{id}/events:
+    get:
+      operationId: streamOfficeToPDFEvents
+      summary: Stream job lifecycle CloudEvents over SSE
+      description: >
+        Streams CloudEvents with type com.signet.r01.libreoffice_office_to_pdf.v1 over
+        Server-Sent Events (text/event-stream). Supply Last-Event-ID to resume from a
+        specific event ID without missing checkpoints.
+      tags:
+        - OfficeToPDF
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleRead"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+        - $ref: "#/components/parameters/LastEventID"
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting JSON-serialized CloudEvent frames.
+          headers:
+            Cache-Control:
+              description: Disables intermediate proxy buffering.
+              schema:
+                type: string
+                const: no-cache
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/CloudEvent"
+        "401":
+          description: Missing or invalid tenant identity or authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller lacks render:read role or job belongs to another tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Job ID does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "503":
+          description: Service temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+  /api/v2/gootrjberg/libreoffice-office-to-pdf/{id}/artifact:
+    get:
+      operationId: downloadOfficeToPDFArtifact
+      summary: Download the rendered PDF artifact
+      description: >
+        Streams the generated PDF artifact bytes with Content-Disposition attachment,
+        SHA-256 checksum verification header, and cache status header. Returns 409 with
+        OWN01_NOT_FOUND and retryable true if the job is still running.
+      tags:
+        - OfficeToPDF
+      parameters:
+        - $ref: "#/components/parameters/JobID"
+        - $ref: "#/components/parameters/XTenantID"
+        - $ref: "#/components/parameters/XTenantRoleRead"
+        - $ref: "#/components/parameters/Authorization"
+        - $ref: "#/components/parameters/GotenbergTrace"
+      responses:
+        "200":
+          description: Rendered PDF binary artifact.
+          headers:
+            Content-Disposition:
+              description: Attachment disposition header with output PDF filename.
+              required: true
+              schema:
+                type: string
+                example: attachment; filename="report.pdf"
+            X-Content-SHA256:
+              description: Lowercase hex-encoded SHA-256 digest of the PDF artifact body.
+              required: true
+              schema:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+            X-Cache-Hit:
+              description: Indicates whether the artifact was served from cache ("true" or "false").
+              required: true
+              schema:
+                type: string
+                enum:
+                  - "true"
+                  - "false"
+            X-Audit-Checksum:
+              description: Lowercase hex-encoded SHA-256 audit chain checksum for the completed conversion job.
+              required: true
+              schema:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+            X-PDF-Profile:
+              description: Effective PDF archival conformance profile applied to the rendered artifact (for example PDF/A-2b).
+              required: true
+              schema:
+                type: string
+                enum:
+                  - PDF/A-1b
+                  - PDF/A-2b
+                  - PDF/A-3b
+                  - PDF/A-4
+            X-Degraded-Fallback:
+              description: Indicates whether the artifact was generated via the offline degraded fallback path ("true" or "false").
+              required: true
+              schema:
+                type: string
+                enum:
+                  - "true"
+                  - "false"
+            Gotenberg-Trace:
+              $ref: "#/components/headers/GotenbergTrace"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "401":
+          description: Missing or invalid tenant identity or authentication credentials.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "403":
+          description: Caller lacks render:read role or job belongs to another tenant.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "404":
+          description: Job ID does not exist.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+        "409":
+          description: Artifact is not ready yet because the job has not completed.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+              example:
+                code: OWN01_NOT_FOUND
+                message: artifact is not ready yet; retry after job completion
+                retryable: true
+                degraded_fallback_used: false
+                correlation_id: trace-01j9f0x8
+        "503":
+          description: Service temporarily unavailable.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorEnvelope"
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: Optional Bearer token for tenant authentication and role verification.
+  parameters:
+    JobID:
+      name: id
+      in: path
+      required: true
+      description: Unique identifier of the Office-to-PDF v2 conversion job.
+      schema:
+        type: string
+        minLength: 1
+    XTenantID:
+      name: X-Tenant-ID
+      in: header
+      required: true
+      description: Tenant identifier used for multi-tenant isolation and idempotency scoping.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    XTenantRoleWrite:
+      name: X-Tenant-Role
+      in: header
+      required: false
+      description: Role claim required for job submission (render:write).
+      schema:
+        type: string
+        enum:
+          - render:write
+    XTenantRoleRead:
+      name: X-Tenant-Role
+      in: header
+      required: false
+      description: Role claim required for status polling, SSE streaming, and artifact download (render:read).
+      schema:
+        type: string
+        enum:
+          - render:read
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: Client-supplied idempotency key to guarantee safe retries and detect conflicting payloads.
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    Authorization:
+      name: Authorization
+      in: header
+      required: false
+      description: Optional Bearer authorization header (Bearer <token>).
+      schema:
+        type: string
+    GotenbergTrace:
+      name: Gotenberg-Trace
+      in: header
+      required: false
+      description: Correlation trace identifier propagated across logs, audit checkpoints, and responses.
+      schema:
+        type: string
+    LastEventID:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: Last received CloudEvent ID for resuming an SSE stream after reconnection.
+      schema:
+        type: string
+  headers:
+    GotenbergTrace:
+      description: Correlation trace identifier echoed by the server.
+      schema:
+        type: string
+    RetryAfter:
+      description: Suggested delay in seconds before retrying a rate-limited or circuit-open request.
+      schema:
+        type: string
+  schemas:
+    ConvertRequest:
+      type: object
+      required:
+        - documents
+      properties:
+        schema_version:
+          type: string
+          default: 2026-01-v2
+          enum:
+            - 2026-01-v2
+          description: Supported conversion request schema version.
+        documents:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/DocumentInput"
+          description: One or more base64-encoded Office documents or ZIP archives.
+        options:
+          $ref: "#/components/schemas/ConvertOptions"
+        async:
+          type: boolean
+          default: false
+          description: Executes asynchronously and returns 202 Accepted when true.
+        merge:
+          type: boolean
+          default: false
+          description: Merges multiple converted documents into a single PDF when true.
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+          description: Optional caller-supplied key-value metadata (max 32 keys).
+    DocumentInput:
+      type: object
+      required:
+        - filename
+        - content_base64
+      properties:
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Original Office document filename including extension (for example report.docx).
+        content_type:
+          type: string
+          description: Optional MIME content type hint for the uploaded document.
+        content_base64:
+          type: string
+          format: byte
+          description: Base64-encoded binary contents of the Office document (max 12 MiB decoded).
+    ConvertOptions:
+      type: object
+      properties:
+        landscape:
+          type: boolean
+          default: false
+          description: Renders pages in landscape orientation when true.
+        page_ranges:
+          type: string
+          maxLength: 128
+          description: Optional LibreOffice page range expression (for example "1-3,5").
+        pdf_profile:
+          type: string
+          default: PDF/A-2b
+          enum:
+            - PDF/A-1b
+            - PDF/A-2b
+            - PDF/A-3b
+            - PDF/A-4
+          description: Target PDF/A archival conformance profile.
+        pdf_ua:
+          type: boolean
+          default: false
+          description: Enables PDF/UA universal accessibility tagging when true (incompatible with PDF/A-4).
+        paper_width:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 200
+          description: Custom paper width in inches (must be paired with paper_height).
+        paper_height:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 200
+          description: Custom paper height in inches (must be paired with paper_width).
+        quality:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: JPEG image compression quality percentage (0 to 100).
+        lossless_image_compression:
+          type: boolean
+          default: false
+          description: Uses lossless image compression when true.
+        single_page_sheets:
+          type: boolean
+          default: false
+          description: Exports each spreadsheet sheet onto a single continuous PDF page when true.
+        skip_empty_pages:
+          type: boolean
+          default: false
+          description: Omits empty pages during export when true.
+        export_bookmarks:
+          type: boolean
+          default: false
+          description: Exports document headings as PDF bookmarks when true.
+        fail_on_missing_fonts:
+          type: boolean
+          default: false
+          description: Fails conversion when required fonts are missing from the runtime.
+        allow_macros:
+          type: boolean
+          default: false
+          description: Must be false unless macro-enabled Office formats are explicitly permitted.
+        locale:
+          type: string
+          maxLength: 64
+          description: Optional locale identifier for document formatting.
+    StateRecord:
+      type: object
+      required:
+        - id
+        - tenant_id
+        - idempotency_key
+        - status
+        - payload_sha256
+        - content_digest
+        - audit_checksum
+        - step_count
+        - cache_hit
+        - degraded_fallback_used
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+          description: Unique job identifier.
+        tenant_id:
+          type: string
+          description: Owning tenant identifier.
+        idempotency_key:
+          type: string
+          description: Idempotency key associated with the job submission.
+        status:
+          type: string
+          enum:
+            - pending
+            - validated
+            - converting
+            - finalizing
+            - completed
+            - degraded_fallback
+            - failed
+          description: Current lifecycle state of the conversion job.
+        payload_json:
+          type: object
+          additionalProperties: true
+          description: Canonicalized JSON request payload stored for auditing.
+        payload_sha256:
+          type: string
+          description: SHA-256 digest of the canonicalized request payload.
+        content_digest:
+          type: string
+          description: Content-addressable digest of the input documents and options.
+        audit_checksum:
+          type: string
+          description: Latest SHA-256 audit checksum in the job state chain.
+        prev_checksum:
+          type: string
+          description: Previous SHA-256 audit checksum in the chain.
+        step_count:
+          type: integer
+          description: Number of state transitions recorded on this job.
+        cache_hit:
+          type: boolean
+          description: Indicates whether the rendered PDF was retrieved from content cache.
+        degraded_fallback_used:
+          type: boolean
+          description: Indicates whether an offline degraded fallback PDF was produced.
+        pdf_base64:
+          type: string
+          format: byte
+          description: Optional inline base64-encoded PDF artifact for synchronous responses.
+        pdf_sha256:
+          type: string
+          description: Lowercase hex SHA-256 digest of the generated PDF artifact.
+        pdf_bytes:
+          type: integer
+          description: Size in bytes of the generated PDF artifact.
+        pdf_profile:
+          type: string
+          description: Effective PDF archival profile applied to the output.
+        correlation_id:
+          type: string
+          description: Correlation trace identifier associated with this job.
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"
+        checkpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/StateCheckpoint"
+          description: Ordered list of tamper-evident SHA-256 audit checkpoints.
+        created_at:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp when the job was created.
+        updated_at:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp of the last state transition.
+    StateCheckpoint:
+      type: object
+      required:
+        - sequence
+        - from
+        - to
+        - timestamp
+        - checksum
+      properties:
+        sequence:
+          type: integer
+          description: Monotonically increasing checkpoint sequence number.
+        from:
+          type: string
+          enum:
+            - ""
+            - pending
+            - validated
+            - converting
+            - finalizing
+            - completed
+            - degraded_fallback
+            - failed
+          description: Prior job status before this transition.
+        to:
+          type: string
+          enum:
+            - pending
+            - validated
+            - converting
+            - finalizing
+            - completed
+            - degraded_fallback
+            - failed
+          description: New job status after this transition.
+        timestamp:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp when the checkpoint was recorded.
+        checksum:
+          type: string
+          description: Lowercase hex SHA-256 checksum chaining this checkpoint to the previous state.
+        detail:
+          type: string
+          description: Optional human-readable detail for the checkpoint transition.
+    CloudEvent:
+      type: object
+      required:
+        - specversion
+        - type
+        - source
+        - id
+        - time
+        - tenant_id
+        - status
+        - progress
+        - cache_hit
+        - degraded_fallback_used
+      properties:
+        specversion:
+          type: string
+          const: "1.0"
+          description: CloudEvents specification version.
+        type:
+          type: string
+          const: com.signet.r01.libreoffice_office_to_pdf.v1
+          description: CloudEvents event type identifier for R01-F02.
+        source:
+          type: string
+          description: URI identifying the LibreOffice v2 conversion service.
+        id:
+          type: string
+          description: Unique event identifier, also emitted as the SSE id field.
+        time:
+          type: string
+          format: date-time
+          description: RFC 3339 UTC timestamp when the event was emitted.
+        subject:
+          type: string
+          description: Job identifier that this event describes.
+        tenant_id:
+          type: string
+          description: Owning tenant identifier.
+        correlation_id:
+          type: string
+          description: Correlation trace identifier.
+        status:
+          type: string
+          enum:
+            - pending
+            - validated
+            - converting
+            - finalizing
+            - completed
+            - degraded_fallback
+            - failed
+          description: Job status at the time of this event.
+        progress:
+          type: integer
+          minimum: 0
+          maximum: 100
+          description: Conversion progress percentage (0 to 100).
+        audit_checksum:
+          type: string
+          description: Current SHA-256 audit checksum of the job.
+        cache_hit:
+          type: boolean
+          description: Indicates whether the artifact was served from cache.
+        degraded_fallback_used:
+          type: boolean
+          description: Indicates whether degraded fallback mode was used.
+        data:
+          type: object
+          additionalProperties: true
+          description: Optional structured event payload.
+    ErrorEnvelope:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+        - degraded_fallback_used
+      properties:
+        code:
+          type: string
+          description: Machine-readable OWN01 error code.
+          enum:
+            - OWN01_VALIDATION_FAILED
+            - OWN01_UNAUTHORIZED
+            - OWN01_FORBIDDEN
+            - OWN01_NOT_FOUND
+            - OWN01_IDEMPOTENCY_CONFLICT
+            - OWN01_BACKPRESSURE_LIMIT
+            - OWN01_PROVIDER_UNAVAILABLE
+        message:
+          type: string
+          description: Actionable error summary for the caller.
+        retryable:
+          type: boolean
+          description: Indicates whether the caller may safely retry the request after backoff.
+        degraded_fallback_used:
+          type: boolean
+          description: Indicates whether a degraded fallback path was triggered.
+        correlation_id:
+          type: string
+          description: Correlation trace identifier matching Gotenberg-Trace when provided.
+    StreamFrame:
+      type: object
+      required:
+        - kind
+      description: >
+        JSON-encoded frame exchanged over the bidirectional gRPC stream
+        /gootrjberg.libreoffice.v2.LibreOfficeService/StreamConvert using the
+        json content subtype.
+      properties:
+        kind:
+          type: string
+          enum:
+            - init
+            - chunk
+            - eof
+            - event
+            - artifact
+            - record
+            - error
+          description: Frame discriminator indicating which payload field is populated.
+        tenant_id:
+          type: string
+          description: Tenant identifier sent in the initial init frame.
+        idempotency_key:
+          type: string
+          description: Idempotency key sent in the initial init frame.
+        role:
+          type: string
+          description: Optional tenant role sent in the initial init frame.
+        bearer_token:
+          type: string
+          description: Optional Bearer token sent in the initial init frame.
+        correlation_id:
+          type: string
+          description: Optional correlation trace identifier.
+        request:
+          $ref: "#/components/schemas/ConvertRequest"
+        filename:
+          type: string
+          description: Optional filename associated with a streamed chunk.
+        chunk:
+          type: string
+          format: byte
+          description: Base64-encoded binary chunk bytes for chunk or artifact frames.
+        sequence:
+          type: integer
+          description: Monotonic chunk sequence number for chunk or artifact frames.
+        event:
+          $ref: "#/components/schemas/CloudEvent"
+        record:
+          $ref: "#/components/schemas/StateRecord"
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"
