@@ -1,0 +1,23 @@
+meta {
+  name: Get PDF-UA Accessibility Report v2
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/pdf-ua-accessibility/{{jobId}}/report
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  Accept: application/json
+  ~X-Tenant-Role: render:read
+}
+
+docs {
+  Retrieves the source-span grounded AccessibilityReport for a completed PDF/UA Accessibility v2 job.
+  Enable X-Tenant-Role (render:read) when testing role-based access control.
+}
