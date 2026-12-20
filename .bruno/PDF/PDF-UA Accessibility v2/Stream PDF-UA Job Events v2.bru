@@ -1,0 +1,25 @@
+meta {
+  name: Stream PDF-UA Job Events v2
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/pdf-ua-accessibility/{{jobId}}/events
+  body: none
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  Accept: text/event-stream
+  ~Last-Event-ID: {{lastEventId}}
+  ~X-Tenant-Role: render:read
+}
+
+docs {
+  Streams CloudEvents (com.signet.r01.pdf_ua_accessibility.v1) over Server-Sent Events (text/event-stream) for a PDF/UA Accessibility v2 job.
+  Enable Last-Event-ID to resume from a prior event ID.
+  Enable X-Tenant-Role (render:read) when testing role-based access control.
+}
