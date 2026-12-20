@@ -1,0 +1,28 @@
+meta {
+  name: Stream Arrow Batch v2
+  type: http
+  seq: 3
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/worker-pool-isolation/stream
+  body: json
+  auth: bearer
+}
+
+headers {
+  X-Tenant-ID: {{tenantId}}
+  Content-Type: application/json
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "query_text": "invoice",
+    "limit": 50
+  }
+}
