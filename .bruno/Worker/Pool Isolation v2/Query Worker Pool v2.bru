@@ -1,0 +1,38 @@
+meta {
+  name: Query Worker Pool v2
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/worker-pool-isolation
+  body: json
+  auth: bearer
+}
+
+headers {
+  X-Tenant-ID: {{tenantId}}
+  Idempotency-Key: {{idempotencyKey}}
+  Content-Type: application/json
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "query_text": "invoice merge",
+    "sources": ["chromium-pool", "pdf-pool"],
+    "filters": [
+      {
+        "field": "status",
+        "operator": "eq",
+        "value": "completed"
+      }
+    ],
+    "limit": 25,
+    "rrf_k": 60
+  }
+}

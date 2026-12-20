@@ -1,0 +1,31 @@
+meta {
+  name: GraphQL Worker Pool Query v2
+  type: http
+  seq: 2
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/worker-pool-isolation/graphql
+  body: json
+  auth: bearer
+}
+
+headers {
+  X-Tenant-ID: {{tenantId}}
+  Content-Type: application/json
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+body:json {
+  {
+    "query": "query SearchPools($queryText: String, $limit: Int) { workerPoolQuery(queryText: $queryText, limit: $limit) { totalMatched nextCursor hasMore hits { externalId sourcePool rrfScore } } }",
+    "operationName": "SearchPools",
+    "variables": {
+      "queryText": "invoice",
+      "limit": 20
+    }
+  }
+}
