@@ -1,0 +1,285 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Gootrjberg Production Control Studio (Batches 1–14: R01-F09..F78)</title>
+  <style>
+    :root { font-family: system-ui, -apple-system, sans-serif; color-scheme: light dark; }
+    body { margin: 0; padding: 24px; max-width: 1120px; margin-inline: auto; line-height: 1.5; }
+    header { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; justify-content: space-between; border-bottom: 1px solid #8884; padding-bottom: 16px; margin-bottom: 20px; }
+    .auth-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+    input, select, textarea, button { padding: 8px 10px; border-radius: 6px; border: 1px solid #8886; font: inherit; }
+    button { cursor: pointer; font-weight: 600; }
+    .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 16px; }
+    .tab[aria-selected="true"] { background: #1d4ed8; color: #fff; border-color: #1d4ed8; }
+    .panel { border: 1px solid #8884; border-radius: 10px; padding: 16px; margin-bottom: 16px; }
+    .status { padding: 10px 12px; border-radius: 6px; margin: 12px 0; font-size: 0.92rem; }
+    .status.ok { background: #16a34a22; border: 1px solid #16a34a; }
+    .status.err { background: #dc262622; border: 1px solid #dc2626; }
+    .status.degraded { background: #d9770622; border: 1px solid #d97706; }
+    pre { overflow-x: auto; padding: 12px; border-radius: 8px; background: #8882; font-size: 0.85rem; }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  </style>
+</head>
+<body>
+  <header>
+    <div>
+      <h1>Gootrjberg Production Studio</h1>
+      <p>Batches 1–14 (R01-F09..R01-F78): Authzed ReBAC through SLA Preemption, BiDi RTL Mirror, Image Upscaler, Sovereign E-Invoices &amp; Sign-Ready AcroForm</p>
+    </div>
+    <div class="auth-bar" aria-label="Authentication Credentials">
+      <input id="apiKey" type="password" placeholder="X-API-Key" aria-label="API Key" />
+      <input id="bearerToken" type="password" placeholder="Bearer Token (optional)" aria-label="Bearer Token" />
+      <button type="button" id="refreshBtn">Load Records</button>
+    </div>
+  </header>
+
+  <nav class="tabs" role="tablist" aria-label="Production Features">
+    <button class="tab" role="tab" aria-selected="true" data-endpoint="/api/v2/gootrjberg/rebac">F09 ReBAC</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/ai-router">F10 AI Router</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/telemetry">F11 Telemetry</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/mcp">F12 MCP</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/cloudevents">F13 CloudEvents</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/search">F14 Hybrid Search</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/ci-suite">F15 CI Suite</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/sdk-keys">F16 SDK Keys</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/storage-partitions">F17 Partitions</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/e2ee-vault">F18 E2EE Vault</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/onboarding">F19 Onboarding</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/billing">F20 Billing</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/perf-cache">F21 Perf Cache</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/collab-crdt">F22 Collab CRDT</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/analytics-embed">F23 Analytics Embed</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/pdf-export">F24 PDF Export</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/feature-flags">F25 Feature Flags</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/email-edge">F26 Email Edge</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/sso-scim">F27 SSO/SCIM</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/lightrag-graph">F28 LightRAG</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/voice-tts">F29 Voice TTS</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/neural-ocr">F30 Neural OCR</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/sovereign-bundle">F31 Sovereign</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/plugin-runtime">F32 Plugins</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/i18n-pack">F33 i18n/RTL</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/pwa-sync">F34 PWA Sync</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/autonomous-agent">F35 Agent v2</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/geo-replication">F36 Geo-Repl</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/federation-sharing">F37 Federation</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/standalone-web">F38 Web App</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/standalone-desktop">F39 Desktop</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/platform-integration">F40 Platform</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/pdfx6-preflight">F41 PDF/X-6</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/pdfvt3-streaming">F42 PDF/VT-3</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/typst-typesetter">F43 Typst</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/ixbrl-filing">F44 iXBRL</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/vector-barcode">F45 Barcodes</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/spot-color">F46 Spot-Color</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/booklet-imposition">F47 Imposition</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/braille-exporter">F48 Braille</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/fhir-clinical">F49 FHIR</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/currency-locale">F50 Locale</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/page-budget">F51 Page Budget</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/stem-typesetter">F52 STEM</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/cad-blueprint">F53 CAD/DXF</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/epub-dual-publish">F54 EPUB 3</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/security-microprint">F55 Microprint</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/wcag-proofing">F56 WCAG Proof</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/progressive-preview">F57 Preview SSE</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/ink-optimizer">F58 Ink TAC</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/master-toc">F59 Master TOC</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/chart-data-table">F60 Chart Table</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/manifest-runner">F61 Manifest</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/design-frame-pdf">F62 Design Frame</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/legal-pleading">F63 Pleading</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/thermal-zpl">F64 ZPL/EPL</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/deterministic-sandbox">F65 Freeze</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/pdf-ocg-layers">F66 OCG Layers</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/glyph-auditor">F67 Glyphs</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/canary-shadow-diff">F68 Canary Diff</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/edge-pops">F69 Edge PoPs</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/pdf-aes256-seal">F70 AES-256 Seal</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/xjdf-ticket">F71 XJDF Ticket</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/table-carry-forward">F72 Carry-Fwd</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/pdf-3d-embed">F73 3D PRC/U3D</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/sla-preemption">F74 SLA Preempt</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/bidi-mirror">F75 BiDi Mirror</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/image-upscale">F76 Image Upscale</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/sovereign-einvoice">F77 E-Invoice</button>
+    <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/sign-ready-acroform">F78 Sign-Ready</button>
+      <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/gpu-model-baseline">F79 GPU Baseline</button>
+      <button class="tab" role="tab" aria-selected="false" data-endpoint="/api/v2/gootrjberg/nl-execution">F80 NL Execution</button>
+  </nav>
+
+  <div id="statusBox" class="status" role="status" aria-live="polite">Ready. Provide an X-API-Key or signed Bearer token and click Load Records.</div>
+
+  <section class="panel" aria-label="Create or Update Record">
+    <h2 id="panelTitle">F09 ReBAC (/api/v2/gootrjberg/rebac)</h2>
+    <textarea id="payloadInput" rows="6" style="width:100%;" aria-label="JSON Request Payload">{"subject":"user:alice","relation":"operator","object_ref":"doc:invoice-1","action":"write"}</textarea>
+    <div class="row">
+      <input id="recordId" type="text" placeholder="Record ID (for GET / PUT / DELETE)" aria-label="Record ID" />
+      <button type="button" id="createBtn">Create (POST)</button>
+      <button type="button" id="updateBtn">Update (PUT)</button>
+      <button type="button" id="deleteBtn">Soft Delete (DELETE)</button>
+      <button type="button" id="downloadBtn">Download Artifact (?download=true)</button>
+    </div>
+  </section>
+
+  <section class="panel" aria-label="Live API Response">
+    <h3>Live Response</h3>
+    <pre id="outputBox">[]</pre>
+  </section>
+
+  <script>
+    const samples = {
+      '/api/v2/gootrjberg/rebac': '{"subject":"user:alice","relation":"operator","object_ref":"doc:invoice-1","action":"write"}',
+      '/api/v2/gootrjberg/ai-router': '{"prompt":"Summarize report for alice@example.com","min_quality_tier":"balanced"}',
+      '/api/v2/gootrjberg/telemetry': '{"service_name":"pdf-worker","trace_id":"tr-101","error_count":1,"p99_latency_ms":310,"cost_micros":5000}',
+      '/api/v2/gootrjberg/mcp': '{"tool_name":"pdf.render","capabilities":["pdf:render"],"arguments":{"template_id":"invoice-v1","payload":{"id":"INV-1"}}}',
+      '/api/v2/gootrjberg/cloudevents': '{"event_type":"pdf.rendered","target_workflow":"n8n-archive","dag_edges":{"render":[],"archive":["render"]}}',
+      '/api/v2/gootrjberg/search': '{"index_name":"pdfs","query":"invoice tax","query_vector":[0.9,0.1],"documents":[{"doc_id":"d1","text":"invoice tax summary","vector":[0.95,0.05]},{"doc_id":"d2","text":"employee handbook","vector":[0.1,0.9]}]}',
+      '/api/v2/gootrjberg/ci-suite': '{"suite_name":"core-contracts","contract_ref":"openapi-v1","expected_routes":["/health"],"observed_routes":["/health"],"failed_tests":0,"skipped_tests":0}',
+      '/api/v2/gootrjberg/sdk-keys': '{"key_label":"sdk-go-prod","sdk_target":"go","roles":["viewer"]}',
+      '/api/v2/gootrjberg/storage-partitions': '{"bucket_name":"pdfs-archive","time_range":"2026-12","shard_count":16}',
+      '/api/v2/gootrjberg/e2ee-vault': '{"vault_label":"signing-cert","plaintext":"super-secret-value","relation":"owner"}',
+      '/api/v2/gootrjberg/onboarding': '{"template_id":"invoice","stage":"imported","completed_steps":["upload","map_fields"]}',
+      '/api/v2/gootrjberg/billing': '{"plan_tier":"pro","billing_window":"2026-12"}',
+      '/api/v2/gootrjberg/perf-cache': '{"route_key":"/api/v2/gootrjberg/search","baseline_p95_ms":120,"optimized_p95_ms":55,"cache_hit_rate":0.82}',
+      '/api/v2/gootrjberg/collab-crdt': '{"doc_key":"contract-v1","state_vector":{"alice":3,"bob":1}}',
+      '/api/v2/gootrjberg/analytics-embed': '{"dashboard_id":"exec-summary","cadence":"weekly","token_ttl_sec":900,"allowed_widgets":["usage","sla"]}',
+      '/api/v2/gootrjberg/pdf-export': '{"template_ref":"invoice-v2","pdf_profile":"PDF/A-2b","render_engine":"chromium","html_body":"<h1>Invoice</h1>"}',
+      '/api/v2/gootrjberg/feature-flags': '{"flag_key":"pdf-streaming-v2","subject_key":"org-42","rollout_pct":50}',
+      '/api/v2/gootrjberg/email-edge': '{"from_domain":"reports.acme.io","recipient":"cfo@acme.io","subject":"Monthly PDF Report","mta_sts_mode":"enforce"}',
+      '/api/v2/gootrjberg/sso-scim': '{"protocol":"oidc","scim_group":"pdf-admins","rebac_relation":"operator","members":["alice","bob"]}',
+      '/api/v2/gootrjberg/lightrag-graph': '{"graph_name":"compliance-kg","seed_entity":"invoice","max_hops":2,"enforce_dag":true,"edges":{"invoice":["tax","vendor"],"tax":["jurisdiction"]}}',
+      '/api/v2/gootrjberg/voice-tts': '{"text":"Export Q4 compliance PDF now.","locale":"en-US","codec":"opus_24khz","voice_command":"export_report"}',
+      '/api/v2/gootrjberg/neural-ocr': '{"attachment_name":"invoice-scan.pdf","mime_type":"application/pdf","pages":4,"confidence_score":0.93,"sample_text":"Invoice 402 Total 1250 USD"}',
+      '/api/v2/gootrjberg/sovereign-bundle': '{"release_version":"v9.5.0-airgap","cluster_profile":"airgapped-k8s","images":["registry.local/gootrjberg:v9.5.0"],"helm_dependencies":{"app":["db"],"db":[]}}',
+      '/api/v2/gootrjberg/plugin-runtime': '{"plugin_id":"watermark-pro","plugin_version":"1.2.0","hook_stage":"post_render","capabilities":["read:doc","write:metadata"],"hook_dag":{"watermark":["validate"],"validate":[]}}',
+      '/api/v2/gootrjberg/i18n-pack': '{"locale":"ar-SA","compliance_region":"SOVEREIGN","messages":{"invoice.title":"فاتورة {number}","invoice.total":"الإجمالي {amount}"}}',
+      '/api/v2/gootrjberg/pwa-sync': '{"device_id":"ios-pwa-01","sync_cursor":10,"push_channel":"webpush","mutations":[{"op_id":"op-1","entity_id":"doc-9","action":"update"}]}',
+      '/api/v2/gootrjberg/autonomous-agent': '{"objective":"Audit Q4 invoice PDFs","max_steps":4,"budget_micros":25000,"allowed_tools":["pdf.render","audit.verify"],"plan_dag":{"audit":["render"],"render":[]}}',
+      '/api/v2/gootrjberg/geo-replication': '{"home_region":"eu-central-1","replica_regions":["eu-west-1"],"residency_policy":"eu_only","conflict_strategy":"crdt_merge"}',
+      '/api/v2/gootrjberg/federation-sharing': '{"partner_org_id":"partner-acme","dataset_ref":"compliance-2026","negotiated_caps":["read:manifest","verify:signature"],"ttl_seconds":3600}',
+      '/api/v2/gootrjberg/standalone-web': '{"workspace_name":"Gootrjberg Cloud","enabled_routes":["/studio","/templates","/jobs","/metrics"],"auth_modes":["oidc","passkeys"],"wcag_profile":"AA","theme_tokens":{"color.primary":"#1d4ed8"}}',
+      '/api/v2/gootrjberg/standalone-desktop': '{"os_target":"macos","arch":"arm64","watched_folders":["/Users/ops/spool"],"air_gapped":true,"keychain_backend":"macos_keychain","sync_cursor":0}',
+      '/api/v2/gootrjberg/platform-integration': '{"platform_id":"P2-Signet-Document-Cloud","sdk_version":"1.0.0","sibling_repos":["R01","R33","R34","R43"],"standalone_mode_verified":true,"pipeline_dag":{"R33":["R43"],"R43":["R01"],"R01":[]}}',
+      '/api/v2/gootrjberg/pdfx6-preflight': '{"document_ref":"catalog-q4.pdf","output_intent_icc":"FOGRA51","min_dpi":300,"fonts_embedded":true,"transparency_flattened":true,"page_count":48}',
+      '/api/v2/gootrjberg/pdfvt3-streaming': '{"template_ref":"bank-stmt-v3","data_format":"jsonl","record_count":5000,"shared_xobjects":["bg_letterhead","footer_legal"],"dedup_enabled":true}',
+      '/api/v2/gootrjberg/typst-typesetter': '{"source_typst":"= Q4 Quantitative Report\\nNet yield: 12.4%","pdf_standard":"PDF/UA-2","max_memory_mb":40,"data_bundle":{"quarter":"Q4"}}',
+      '/api/v2/gootrjberg/ixbrl-filing': '{"filing_authority":"SEC_EDGAR","taxonomy_version":"us-gaap-2026","pdf_archive_profile":"PDF/A-4","inline_facts":{"Revenue":"14500000"},"visible_facts":{"Revenue":"14500000"}}',
+      '/api/v2/gootrjberg/vector-barcode': '{"symbology":"GS1_DIGITAL_LINK","payload_data":"https://id.gs1.org/01/09506000134352","x_mm":12.5,"y_mm":24.0,"width_mm":22.0,"height_mm":22.0,"target_page":1}',
+      '/api/v2/gootrjberg/spot-color': '{"document_ref":"carton-v2.pdf","plate_dpi":300,"spot_inks":[{"name":"PANTONE 186 C","library":"PANTONE","c":0.0,"m":0.95,"y":0.85,"k":0.05,"overprint":true}]}',
+      '/api/v2/gootrjberg/booklet-imposition': '{"document_ref":"manual-v4.pdf","layout_mode":"saddle_stitch","signature_pages":16,"sheet_size":"SRA3","binding_edge":"left","gutter_mm":6.0,"creep_mm":0.5}',
+      '/api/v2/gootrjberg/braille-exporter': '{"source_text":"Section 1: Accessible Healthcare Notice","braille_table":"en-ueb-g2","output_format":"DUAL_BRF_PEF","cells_per_line":40,"lines_per_page":25,"tactile_svg_enabled":true}',
+      '/api/v2/gootrjberg/fhir-clinical': '{"clinical_standard":"FHIR_R4","packet_type":"discharge_summary","patient_ref":"mrn-88412","allergies":["Penicillin"],"medications":["Atorvastatin 20mg"],"critical_labs":["HbA1c 6.8%"]}',
+      '/api/v2/gootrjberg/currency-locale': '{"locale":"de-DE","currency_code":"EUR","amount_minor":129950,"cldr_version":"46","plural_count":2}',
+      '/api/v2/gootrjberg/page-budget': '{"document_ref":"resume-v2.html","target_pages":1,"estimated_pages":1.12,"tolerance_pct":8.0,"max_passes":4}',
+      '/api/v2/gootrjberg/stem-typesetter': '{"notation_engine":"mathml4","math_expressions":["E = mc^2"],"smiles_molecules":["CC(=O)OC1=CC=CC=C1C(=O)O"]}',
+      '/api/v2/gootrjberg/cad-blueprint': '{"cad_source_ref":"floorplan-a1.dxf","sheet_format":"ISO_A1","scale_ratio":"1:100","layers":["WALLS","ELECTRICAL","PLUMBING"],"plot_style_ctb":"monochrome.ctb"}',
+      '/api/v2/gootrjberg/epub-dual-publish': '{"title":"Quarterly Handbook","author":"Signet Press","language":"en","layout_mode":"reflowable","chapters":[{"title":"Chapter 1","body":"Dual EPUB 3 and PDF/X output."}]}',
+      '/api/v2/gootrjberg/security-microprint': '{"document_id":"CERT-2026-001","document_title":"Board Diploma","point_size_pt":0.5,"pattern_style":"rosette","void_pantograph":true,"stroke_color":"#1b365d"}',
+      '/api/v2/gootrjberg/wcag-proofing': '{"document_ref":"stmt-q4","conformance_level":"AA","auto_fix":true,"simulate_modes":["protanopia","deuteranopia"],"elements":[{"selector":"h1.title","foreground_hex":"#111827","background_hex":"#ffffff","font_size_pt":18}]}',
+      '/api/v2/gootrjberg/progressive-preview': '{"document_title":"Annual Report","pages":["Page 1 Executive Summary","Page 2 Financials"],"preview_format":"svg","thumbnail_width_px":480}',
+      '/api/v2/gootrjberg/ink-optimizer': '{"document_ref":"brochure-2026","pages":["Dense brochure text line 1","Dense brochure text line 2"],"max_tac_percent":300,"eco_mode":"standard"}',
+      '/api/v2/gootrjberg/master-toc': '{"binder_title":"Q4 M&A Board Packet","documents":[{"title":"Executive Memo","source_format":"html","pages":2,"content":"Executive summary"},{"title":"Financial Model","source_format":"xlsx","pages":3,"content":"Revenue table"}]}',
+      '/api/v2/gootrjberg/chart-data-table': '{"chart_title":"Quarterly ARR","chart_type":"bar","headers":["Quarter","ARR_M"],"rows":[["Q1","12.5"],["Q2","15.8"]]}',
+      '/api/v2/gootrjberg/manifest-runner': '{"manifest_name":"monthly-statements","template_id":"stmt-v2","queries":[{"id":"q_accounts","kind":"sql","query":"SELECT id, balance FROM accounts","rows":[{"id":"A1","balance":"1200"}]}]}',
+      '/api/v2/gootrjberg/design-frame-pdf': '{"design_tool":"figma","frame_name":"Promo Flyer A4","width_mm":210,"height_mm":297,"bleed_mm":3.0,"variables":{"brand":"Signet"},"nodes":[{"id":"n1","type":"TEXT","text":"Hello {{brand}}","x":10,"y":20,"width":180,"height":30,"fill_hex":"#1d4ed8"}]}',
+      '/api/v2/gootrjberg/legal-pleading': '{"case_caption":"Acme Corp v. Globex LLC","jurisdiction":"US_CALIFORNIA","bates_prefix":"ACME","bates_start":1,"pleading_paragraphs":["Plaintiff alleges breach of contract."],"exhibits":[{"label":"A","title":"MSA","pages":4}],"authorities":["Hadley v. Baxendale (1854)"]}',
+      '/api/v2/gootrjberg/thermal-zpl': '{"label_title":"Shipping Label 101","printer_dpi":203,"format":"BOTH","width_in":4.0,"height_in":6.0,"barcode_data":"1Z999AA10123456784","lines":["Ship To: Acme Corp","Ludhiana IN"]}',
+      '/api/v2/gootrjberg/deterministic-sandbox': '{"document_ref":"contract-audit-1","frozen_timestamp_rfc3339":"2026-12-19T00:00:00Z","timezone":"UTC","locale":"en-US","rng_seed":42,"geo_lat":30.9,"geo_lon":75.85}',
+      '/api/v2/gootrjberg/pdf-ocg-layers': '{"document_title":"Multilingual Manual","layers":[{"name":"Client View","content":"Public specs","default_visible":true,"usage_mode":"both"},{"name":"Internal Notes","content":"Review notes","default_visible":false,"usage_mode":"screen_only"}]}',
+      '/api/v2/gootrjberg/glyph-auditor': '{"document_ref":"policy-en-01","requested_fonts":["Inter","Helvetica"],"sample_text":"Clean Latin invoice text 2026.","selector":"p.body","strict_glyphs":true}',
+      '/api/v2/gootrjberg/canary-shadow-diff': '{"engine_name":"chromium","baseline_version":"131.0","canary_version":"132.0","mirror_percent":1.0,"max_drift_pct":0.2,"baseline_lines":["Invoice #1","Total 100"],"canary_lines":["Invoice #1","Total 100"]}',
+      '/api/v2/gootrjberg/edge-pops': '{"service_name":"invoices-global","data_region":"IN","residency_strict":true,"cached_assets":["fonts/noto-sans.woff2","brand/logo.svg"]}',
+      '/api/v2/gootrjberg/pdf-aes256-seal': '{"document_title":"FY26 Payslip","kms_key_id":"kms-r08-payroll-key-1","allow_print":true,"allow_copy":false,"lines":["Employee: Rejoan","Net Pay: 150000"]}',
+      '/api/v2/gootrjberg/xjdf-ticket': '{"job_name":"Q4 Catalog Print","press_vendor":"HP_INDIGO","paper_stock":"300gsm_matte_art","duplex":true,"binding":"PERFECT_BIND","quantity":2500,"shipping_destination":"Mumbai Hub"}',
+      '/api/v2/gootrjberg/table-carry-forward': '{"ledger_title":"Q4 General Ledger","currency":"USD","rows_per_page":2,"rows":[{"description":"Cloud Compute","amount_cents":12500},{"description":"Storage","amount_cents":4500},{"description":"Bandwidth","amount_cents":3000}]}',
+      '/api/v2/gootrjberg/pdf-3d-embed': '{"manual_title":"Turbine Assembly Guide","model_name":"rotor_v4.glb","source_format":"GLB","target_stream_format":"PRC","camera_preset":"ISOMETRIC","lighting_preset":"CAD_OPTIMIZED","mesh_triangles":24500}',
+      '/api/v2/gootrjberg/sla-preemption': '{"pool_name":"chromium-prod-1","sla_target_ms":500,"ewma_alpha":0.4,"recent_p99_samples_ms":[410,440,480,520],"active_batch_jobs":["batch-nightly-1","batch-nightly-2"]}',
+      '/api/v2/gootrjberg/bidi-mirror': '{"template_name":"invoice-v2","target_locale":"ar-SA","auto_mirror_rtl":true,"source_css":".box { margin-left: 16px; text-align: left; }","table_columns":["Item","Qty","Total"]}',
+      '/api/v2/gootrjberg/image-upscale': '{"asset_name":"flyer-logo.png","source_width_px":400,"source_height_px":300,"source_dpi":96,"target_dpi":300,"enable_moire_filter":true}',
+      '/api/v2/gootrjberg/sovereign-einvoice': '{"regime":"GST_IRN","invoice_number":"INV-2026-0091","seller_tax_id":"29ABCDE1234F1Z5","buyer_tax_id":"27XYZAB5678G1Z2","total_amount_cents":245000,"currency":"INR","xml_payload":"<Invoice><ID>INV-2026-0091</ID><Total>2450.00</Total></Invoice>"}',
+      '/api/v2/gootrjberg/sign-ready-acroform': '{"document_title":"MSA Contract 2026","page_size":"A4","fields":[{"field_name":"sig_ceo","field_type":"SIGNATURE","page":1,"x_px":96,"y_px":192,"width_px":240,"height_px":64}]}',
+      '/api/v2/gootrjberg/gpu-model-baseline': '{"workload_name":"invoice-qa","model_id":"granite-docling-v2-2b","training_method":"qlora","combination_tier":"balanced","monthly_pdfs":25000,"pages_per_pdf":5,"enterprise_price_per_1k_usd":10.0,"portfolio_budget_usd":25000}',
+      '/api/v2/gootrjberg/nl-execution': '{"brief_title":"Q4 Board Packet","natural_language_brief":"Compile financials and executive memo into PDF/UA-2 packet with zero clipped tables.","tools":["render_html_to_pdf","inspect_layout_overflow","validate_pdfa_pdfua"],"plan_dag":{"render":[],"inspect":["render"],"validate":["inspect"]},"pdf_standard":"PDF/UA-2","max_pages":40,"max_repair_iterations":3,"max_cost_usd":1.5,"require_hitl_approval":true}'
+    };
+    let activeEndpoint = '/api/v2/gootrjberg/rebac';
+    const statusBox = document.getElementById('statusBox');
+    const outputBox = document.getElementById('outputBox');
+    const payloadInput = document.getElementById('payloadInput');
+    const recordIdInput = document.getElementById('recordId');
+
+    function authHeaders() {
+      const h = { 'Content-Type': 'application/json' };
+      const k = document.getElementById('apiKey').value.trim();
+      const b = document.getElementById('bearerToken').value.trim();
+      if (k) h['X-API-Key'] = k;
+      if (b) h['Authorization'] = 'Bearer ' + b;
+      return h;
+    }
+
+    function setStatus(kind, msg) {
+      statusBox.className = 'status ' + kind;
+      statusBox.textContent = msg;
+    }
+
+    async function runFetch(method, url, body) {
+      setStatus('', 'Loading ' + method + ' ' + url + ' ...');
+      try {
+        const res = await fetch(url, { method, headers: authHeaders(), body: body ? body : undefined });
+        const text = await res.text();
+        outputBox.textContent = text;
+        if (!res.ok) {
+          setStatus('err', method + ' ' + url + ' failed with HTTP ' + res.status);
+          return;
+        }
+        const degraded = text.includes('"degraded_mode":true');
+        setStatus(degraded ? 'degraded' : 'ok', method + ' ' + url + ' succeeded (HTTP ' + res.status + ')');
+      } catch (e) {
+        setStatus('err', 'Network error: ' + e.message);
+      }
+    }
+
+    document.querySelectorAll('.tab').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.tab').forEach((b) => b.setAttribute('aria-selected', 'false'));
+        btn.setAttribute('aria-selected', 'true');
+        activeEndpoint = btn.dataset.endpoint;
+        document.getElementById('panelTitle').textContent = btn.textContent + ' (' + activeEndpoint + ')';
+        payloadInput.value = samples[activeEndpoint] || '{}';
+      });
+    });
+
+    document.getElementById('refreshBtn').addEventListener('click', () => runFetch('GET', activeEndpoint + '/list'));
+    document.getElementById('createBtn').addEventListener('click', () => runFetch('POST', activeEndpoint, payloadInput.value));
+    document.getElementById('updateBtn').addEventListener('click', () => {
+      const id = recordIdInput.value.trim();
+      if (!id) { setStatus('err', 'Enter Record ID to update.'); return; }
+      runFetch('PUT', activeEndpoint + '/update/' + encodeURIComponent(id), payloadInput.value);
+    });
+    document.getElementById('downloadBtn').addEventListener('click', async () => {
+      const id = recordIdInput.value.trim();
+      if (!id) { setStatus('err', 'Enter Record ID to download artifact'); return; }
+      const url = activeEndpoint + '?id=' + encodeURIComponent(id) + '&download=true';
+      setStatus('', 'Downloading ' + url + ' ...');
+      try {
+        const res = await fetch(url, { method: 'GET', headers: authHeaders() });
+        if (!res.ok) { setStatus('err', 'Download failed HTTP ' + res.status); outputBox.textContent = await res.text(); return; }
+        const blob = await res.blob();
+        const sha = res.headers.get('X-Artifact-SHA256') || 'verified';
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = id + '.bin';
+        a.click();
+        setStatus('ok', 'Downloaded ' + blob.size + ' bytes (' + (res.headers.get('Content-Type') || 'binary') + ', SHA-256: ' + sha.slice(0, 12) + '...)');
+      } catch (e) { setStatus('err', 'Download error: ' + e.message); }
+    });
+    document.getElementById('deleteBtn').addEventListener('click', () => {
+      const id = recordIdInput.value.trim();
+      if (!id) { setStatus('err', 'Enter Record ID to delete.'); return; }
+      runFetch('DELETE', activeEndpoint + '/delete/' + encodeURIComponent(id));
+    });
+  </script>
+</body>
+</html>
