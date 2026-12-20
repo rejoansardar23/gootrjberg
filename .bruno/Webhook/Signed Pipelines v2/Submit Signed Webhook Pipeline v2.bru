@@ -1,0 +1,46 @@
+meta {
+  name: Submit Signed Webhook Pipeline v2
+  type: http
+  seq: 1
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/signed-webhook-pipelines
+  body: json
+  auth: none
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  Idempotency-Key: {{idempotencyKey}}
+  Content-Type: application/json
+  ~X-Tenant-Role: render:write
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "webhook_url": "https://webhooks.example.com/signed-events",
+    "method": "POST",
+    "key_id": "k1",
+    "event_payload": {
+      "document_id": "invoice-2026-0001",
+      "status": "rendered"
+    },
+    "extra_headers": {
+      "X-Pipeline-Source": "gootrjberg-v2"
+    },
+    "async": true,
+    "node_id": "coordinator",
+    "metadata": {
+      "origin": "bruno"
+    }
+  }
+}
+
+docs {
+  Submits a Signed Webhook Pipeline v2 request with required Idempotency-Key and tenant authentication headers.
+  Enable X-Tenant-Role (render:write) when testing role-based access control.
+  Returns 202 Accepted for new pipelines or 200 OK with X-Idempotency-Replayed: true on idempotent replay.
+}

@@ -1,0 +1,26 @@
+meta {
+  name: Get Signed Webhook Deltas v2
+  type: http
+  seq: 4
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/signed-webhook-pipelines/{{pipelineId}}/deltas?since_lamport=0
+  body: none
+  auth: none
+}
+
+params:query {
+  since_lamport: 0
+}
+
+headers {
+  Authorization: Bearer {{bearerToken}}
+  X-Tenant-ID: {{tenantId}}
+  ~X-Tenant-Role: render:read
+}
+
+docs {
+  Retrieves ordered StateDelta entries recorded after the given Lamport clock value.
+  Enable X-Tenant-Role (render:read) when testing role-based access control.
+}
