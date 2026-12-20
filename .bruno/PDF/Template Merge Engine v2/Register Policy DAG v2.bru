@@ -1,0 +1,67 @@
+meta {
+  name: Register Policy DAG v2
+  type: http
+  seq: 6
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/template-merge-engine/policies/register
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  ~X-Correlation-ID: {{traceId}}
+}
+
+body:json {
+  {
+    "policy_id": "invoice-strict-v2",
+    "version": "1.0.0",
+    "tenant_id": "{{tenantId}}",
+    "nodes": [
+      {
+        "id": "tenant-match",
+        "kind": "require_tenant_match",
+        "fail_closed": true
+      },
+      {
+        "id": "require-sig",
+        "depends_on": [
+          "tenant-match"
+        ],
+        "kind": "require_signature",
+        "fail_closed": true
+      },
+      {
+        "id": "allowed-prefix",
+        "depends_on": [
+          "require-sig"
+        ],
+        "kind": "allowed_template_prefix",
+        "params": {
+          "prefixes": "invoice-,statement-"
+        },
+        "fail_closed": true
+      },
+      {
+        "id": "max-sources",
+        "depends_on": [
+          "allowed-prefix"
+        ],
+        "kind": "max_sources",
+        "params": {
+          "max": "8"
+        },
+        "fail_closed": true
+      }
+    ]
+  }
+}
