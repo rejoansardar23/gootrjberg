@@ -1,0 +1,10 @@
+# Protect CI gates, security guards, and engineering governance
+/.github/workflows/ @rejoansardar23
+/.github/pull_request_template.md @rejoansardar23
+/.github/CODEOWNERS @rejoansardar23
+/scripts/ci/ @rejoansardar23
+/ci/ @rejoansardar23
+/docs/engineering/ @rejoansardar23
+/pkg/prod/auth/ @rejoansardar23
+/CONTRIBUTING.md @rejoansardar23
+/AGENTS.md @rejoansardar23
