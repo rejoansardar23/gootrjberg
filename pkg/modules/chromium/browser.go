@@ -789,14 +789,18 @@ func (b *chromiumBrowser) screenshot(ctx context.Context, logger *slog.Logger, u
 // chromedp.WithNewBrowserContext does not work here: it opens the tab without
 // a new window, which headless Chromium rejects with "no browser is open", and
 // it leaks the browser context on that failure.
-func (b *chromiumBrowser) newIsolatedTarget(ctx context.Context, logger *slog.Logger) (cdp.BrowserContextID, target.ID, error) {
+func (b *chromiumBrowser) newIsolatedTarget(ctx context.Context, logger *slog.Logger, proxy string) (cdp.BrowserContextID, target.ID, error) {
 	c := chromedp.FromContext(b.ctx)
 	if c == nil || c.Browser == nil {
 		return "", "", errors.New("browser not allocated")
 	}
 	executor := cdp.WithExecutor(ctx, c.Browser)
 
-	browserContextID, err := target.CreateBrowserContext().WithDisposeOnDetach(true).Do(executor)
+	create := target.CreateBrowserContext().WithDisposeOnDetach(true)
+	if proxy != "" {
+		create = create.WithProxyServer(proxy).WithProxyBypassList("<-loopback>")
+	}
+	browserContextID, err := create.Do(executor)
 	if err != nil {
 		return "", "", fmt.Errorf("create browser context: %w", err)
 	}
@@ -841,13 +845,14 @@ func (b *chromiumBrowser) do(ctx context.Context, logger *slog.Logger, url strin
 		return errors.New("context has no deadline")
 	}
 
+	isolated, _ := ctx.Value(tenantIsolationKey{}).(bool)
 	// We validate the "main" URL against our allowed / deny lists, and
 	// against the IP-based outbound URL guard. See [gotenberg.FilterOutboundURL].
 	// The page the HTML and Markdown routes wrote is Gotenberg's own: the lists
 	// govern what it loads, not the page.
 	if !isLocalPage(url, options.LocalPage) {
 		err := gotenberg.FilterOutboundURL(ctx, url, b.arguments.allowList, b.arguments.denyList, deadline,
-			gotenberg.WithDenyPrivateIPs(b.arguments.denyPrivateIPs),
+			gotenberg.WithDenyPrivateIPs(isolated || b.arguments.denyPrivateIPs),
 			gotenberg.WithDenyPublicIPs(b.arguments.denyPublicIPs),
 			gotenberg.WithHostMapping(b.arguments.hostMapping()),
 		)
@@ -881,8 +886,35 @@ func (b *chromiumBrowser) do(ctx context.Context, logger *slog.Logger, url strin
 	defer timeoutCancel()
 
 	var taskOpts []chromedp.ContextOption
-	if !b.arguments.sharedBrowserContext {
-		browserContextID, targetID, err := b.newIsolatedTarget(timeoutCtx, logger)
+	var proxyAddress string
+	proxy := b.pinningProxy
+	if isolated {
+		if !b.arguments.usesPinningProxy() {
+			return fmt.Errorf("tenant render requires the built-in pinning proxy: %w", gotenberg.ErrFiltered)
+		}
+		// Enforce the same restriction at connect time for redirects, workers
+		// and subresources without changing the policy for legacy requests.
+		if !b.arguments.denyPrivateIPs {
+			proxy = gotenberg.NewOutboundProxy(gotenberg.OutboundProxyOptions{
+				AllowList: b.arguments.allowList, DenyList: b.arguments.denyList, DenyPrivateIPs: true,
+				DenyPublicIPs: b.arguments.denyPublicIPs, HostMapping: b.arguments.hostMapping(),
+				EnableEnvironmentProxy: b.arguments.enableEnvironmentProxy,
+			})
+			if err := proxy.Start(logger); err != nil {
+				return fmt.Errorf("start tenant proxy: %w", err)
+			}
+			defer func() {
+				stopCtx, cancel := context.WithTimeout(context.Background(), time.Second)
+				defer cancel()
+				if err := proxy.Stop(stopCtx); err != nil {
+					logger.WarnContext(ctx, "stop tenant proxy", slog.String("error", err.Error()))
+				}
+			}()
+		}
+		proxyAddress = "http://" + proxy.Addr()
+	}
+	if isolated || !b.arguments.sharedBrowserContext {
+		browserContextID, targetID, err := b.newIsolatedTarget(timeoutCtx, logger, proxyAddress)
 		if err != nil {
 			return fmt.Errorf("create isolated browser context: %w", err)
 		}
@@ -895,7 +927,7 @@ func (b *chromiumBrowser) do(ctx context.Context, logger *slog.Logger, url strin
 	defer taskCancel()
 
 	failures := new(conversionFailures)
-	b.listen(ctx, taskCtx, taskCancel, logger, options, aggregate, failures)
+	b.listen(ctx, taskCtx, taskCancel, logger, options, aggregate, failures, proxy)
 
 	runErr := chromedp.Run(taskCtx, tasks...)
 
@@ -969,7 +1001,8 @@ func requestError(ctx context.Context, runErr error) error {
 // record what fails the conversion in failures, and some cancel taskCtx so
 // that the conversion stops at once. Their log records about the page carry
 // requestCtx, the client request's, for its trace.
-func (b *chromiumBrowser) listen(requestCtx, taskCtx context.Context, taskCancel context.CancelFunc, logger *slog.Logger, options Options, aggregate *networkAggregate, failures *conversionFailures) {
+func (b *chromiumBrowser) listen(requestCtx, taskCtx context.Context, taskCancel context.CancelFunc, logger *slog.Logger, options Options, aggregate *networkAggregate, failures *conversionFailures, proxy *gotenberg.OutboundProxy) {
+	isolated, _ := requestCtx.Value(tenantIsolationKey{}).(bool)
 	// Accumulate per-conversion network activity for telemetry.
 	listenForNetworkActivity(taskCtx, aggregate)
 
@@ -982,7 +1015,7 @@ func (b *chromiumBrowser) listen(requestCtx, taskCtx context.Context, taskCancel
 		localPage:           options.LocalPage,
 		allowList:           b.arguments.allowList,
 		denyList:            b.arguments.denyList,
-		denyPrivateIPs:      b.arguments.denyPrivateIPs,
+		denyPrivateIPs:      isolated || b.arguments.denyPrivateIPs,
 		denyPublicIPs:       b.arguments.denyPublicIPs,
 		hostMapping:         b.arguments.hostMapping(),
 		allowedFilePrefixes: options.AllowedFilePrefixes,
@@ -996,14 +1029,14 @@ func (b *chromiumBrowser) listen(requestCtx, taskCtx context.Context, taskCancel
 	webSocketOptions := eventWebSocketCreatedOptions{
 		allowList:      b.arguments.allowList,
 		denyList:       b.arguments.denyList,
-		denyPrivateIPs: b.arguments.denyPrivateIPs,
+		denyPrivateIPs: isolated || b.arguments.denyPrivateIPs,
 		denyPublicIPs:  b.arguments.denyPublicIPs,
 		hostMapping:    b.arguments.hostMapping(),
 		failures:       failures,
 		cancel:         taskCancel,
 	}
 	if b.arguments.usesPinningProxy() {
-		webSocketOptions.decideTunnel = b.pinningProxy.DecideTunnel
+		webSocketOptions.decideTunnel = proxy.DecideTunnel
 	}
 
 	listenForEventWebSocketCreated(taskCtx, logger, webSocketOptions)
@@ -1083,3 +1116,11 @@ var (
 	_ gotenberg.Process = (*chromiumBrowser)(nil)
 	_ browser           = (*chromiumBrowser)(nil)
 )
+
+type tenantIsolationKey struct{}
+
+// WithTenantIsolation forces a fresh browser context and denies private
+// network destinations for this conversion, including network subrequests.
+func WithTenantIsolation(ctx context.Context) context.Context {
+	return context.WithValue(ctx, tenantIsolationKey{}, true)
+}

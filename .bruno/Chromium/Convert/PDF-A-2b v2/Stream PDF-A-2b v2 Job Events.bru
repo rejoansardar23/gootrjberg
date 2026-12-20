@@ -1,0 +1,28 @@
+meta {
+  name: Stream PDF-A-2b v2 Job Events
+  type: http
+  seq: 3
+}
+
+get {
+  url: {{baseUrl}}/api/v2/gootrjberg/chromium-pdf-a-2b/:id/events
+  body: none
+  auth: none
+}
+
+params:path {
+  id: {{jobId}}
+}
+
+headers {
+  Accept: text/event-stream
+  Cache-Control: no-cache
+  X-Tenant-ID: {{tenantId}}
+  Authorization: Bearer {{bearerToken}}
+  ~Last-Event-ID:
+}
+
+docs {
+  Streams CloudEvents 1.0 lifecycle updates (`com.signet.r01.chromium_pdf_a_2b.v1`) over Server-Sent Events (`text/event-stream`).
+  Enable `Last-Event-ID` to resume a previously interrupted stream from the last received event identifier.
+}

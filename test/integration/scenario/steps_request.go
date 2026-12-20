@@ -165,13 +165,23 @@ func (s *scenario) iMakeARequestToGotenbergWithTheFollowingHeaders(ctx context.C
 		}
 	}
 
+	if strings.Contains(endpoint, "{job_id}") {
+		if s.render.job.ID == "" {
+			return errors.New("missing submitted job ID")
+		}
+		endpoint = strings.ReplaceAll(endpoint, "{job_id}", s.render.job.ID)
+	}
 	resp, err := doRequest(method, fmt.Sprintf("%s%s", base, endpoint), headers, nil)
 	if err != nil {
 		return fmt.Errorf("do request: %w", err)
 	}
 
-	s.resp, _, err = recordResponse(resp)
-	return err
+	var body []byte
+	s.resp, body, err = recordResponse(resp)
+	if err != nil || s.resp.Code != http.StatusOK || !strings.HasSuffix(endpoint, "/artifact") {
+		return err
+	}
+	return s.saveRenderArtifact(ctx, body)
 }
 
 func (s *scenario) iMakeARequestToGotenbergWithTheFollowingFormDataAndHeaders(ctx context.Context, method, endpoint string, dataTable *godog.Table) error {

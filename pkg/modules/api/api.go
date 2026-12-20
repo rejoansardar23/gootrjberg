@@ -53,14 +53,15 @@ type Api struct {
 	disableVersionRouteTelemetry     bool
 	enableDebugRoute                 bool
 
-	routes              []Route
-	externalMiddlewares []Middleware
-	healthChecks        []health.CheckerOption
-	readyFn             []func(context.Context) error
-	asyncCounters       []AsynchronousCounter
-	fs                  *gotenberg.FileSystem
-	logger              *slog.Logger
-	srv                 *echo.Echo
+	routes               []Route
+	unauthorizedHandlers map[int]echo.HandlerFunc
+	externalMiddlewares  []Middleware
+	healthChecks         []health.CheckerOption
+	readyFn              []func(context.Context) error
+	asyncCounters        []AsynchronousCounter
+	fs                   *gotenberg.FileSystem
+	logger               *slog.Logger
+	srv                  *echo.Echo
 
 	// server is the [http.Server] that [echo.StartConfig] serves, kept so Stop
 	// can drain it within its own deadline: Echo's graceful shutdown uses a
@@ -355,6 +356,16 @@ func (a *Api) Provision(ctx *gotenberg.Context) error {
 			return fmt.Errorf("get routes: %w", err)
 		}
 
+		// A router may provide its own authentication error envelope. Keep
+		// this optional hook separate from the public Route struct.
+		if formatter, ok := router.(interface{ HandleUnauthorized(*echo.Context) error }); ok {
+			if a.unauthorizedHandlers == nil {
+				a.unauthorizedHandlers = make(map[int]echo.HandlerFunc)
+			}
+			for i := range routes {
+				a.unauthorizedHandlers[len(a.routes)+i] = formatter.HandleUnauthorized
+			}
+		}
 		a.routes = append(a.routes, routes...)
 	}
 
@@ -541,10 +552,13 @@ func (a *Api) Validate() error {
 		return err
 	}
 
-	routesMap := make(map[string]string, len(a.routes)+3)
-	routesMap["/health"] = "/health"
-	routesMap["/version"] = "/version"
-	routesMap["/debug"] = "/debug"
+	reservedPaths := map[string]struct{}{
+		"/health":  {},
+		"/healthz": {},
+		"/version": {},
+		"/debug":   {},
+	}
+	routesMap := make(map[string]struct{}, len(a.routes))
 
 	for _, route := range a.routes {
 		if route.Path == "" {
@@ -567,11 +581,16 @@ func (a *Api) Validate() error {
 			return fmt.Errorf("route '%s' has a nil handler", route.Path)
 		}
 
-		if _, ok := routesMap[route.Path]; ok {
+		if _, ok := reservedPaths[route.Path]; ok {
 			return fmt.Errorf("route '%s' is already registered", route.Path)
 		}
 
-		routesMap[route.Path] = route.Path
+		routeKey := route.Method + " " + route.Path
+		if _, ok := routesMap[routeKey]; ok {
+			return fmt.Errorf("route '%s' is already registered", routeKey)
+		}
+
+		routesMap[routeKey] = struct{}{}
 	}
 
 	for _, middleware := range a.externalMiddlewares {
@@ -632,7 +651,7 @@ func (a *Api) Start() error {
 
 	// Check if the user wishes to disable telemetry for specific routes.
 	if a.disableHealthCheckRouteTelemetry {
-		disableTelemetryForPaths = append(disableTelemetryForPaths, "health")
+		disableTelemetryForPaths = append(disableTelemetryForPaths, "health", "healthz")
 	}
 	if a.disableRootRouteTelemetry {
 		disableTelemetryForPaths = append(disableTelemetryForPaths, "")
@@ -702,8 +721,19 @@ func (a *Api) Start() error {
 	versionHeader := versionHeaderMiddleware()
 
 	// Add the modules' routes and their specific middlewares.
-	for _, route := range a.routes {
+	for i, route := range a.routes {
 		var middlewares []echo.MiddlewareFunc
+		if reject := a.unauthorizedHandlers[i]; reject != nil {
+			middlewares = append(middlewares, func(next echo.HandlerFunc) echo.HandlerFunc {
+				return func(c *echo.Context) error {
+					err := next(c)
+					if err != nil && echo.StatusCode(err) == http.StatusUnauthorized {
+						return reject(c)
+					}
+					return err
+				}
+			})
+		}
 		middlewares = append(middlewares, securityMiddleware, versionHeader)
 
 		if route.IsMultipart {
@@ -761,6 +791,8 @@ func (a *Api) Start() error {
 
 	a.srv.GET(fmt.Sprintf("%s%s", a.rootPath, "health"), healthCheckHandler)
 	a.srv.HEAD(fmt.Sprintf("%s%s", a.rootPath, "health"), healthCheckHandler)
+	a.srv.GET(fmt.Sprintf("%s%s", a.rootPath, "healthz"), healthCheckHandler)
+	a.srv.HEAD(fmt.Sprintf("%s%s", a.rootPath, "healthz"), healthCheckHandler)
 
 	// ...the version route.
 	a.srv.GET(
