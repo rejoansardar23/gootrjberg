@@ -1,0 +1,43 @@
+meta {
+  name: Verify Policy and Signature v2
+  type: http
+  seq: 5
+}
+
+post {
+  url: {{baseUrl}}/api/v2/gootrjberg/template-merge-engine/verify
+  body: json
+  auth: bearer
+}
+
+auth:bearer {
+  token: {{bearerToken}}
+}
+
+headers {
+  Content-Type: application/json
+  Accept: application/json
+  X-Tenant-ID: {{tenantId}}
+  ~X-Correlation-ID: {{traceId}}
+}
+
+body:json {
+  {
+    "schema_version": "2026-01-v2",
+    "tenant_id": "{{tenantId}}",
+    "template_id": "invoice-standard-v2",
+    "manifest_sha256": "{{manifestSha256}}",
+    "sources_count": 1,
+    "total_bytes": 606,
+    "policy_id": "default-strict-v1",
+    "signature_key_id": "{{signatureKeyId}}",
+    "signature_base64": "{{signatureBase64}}",
+    "metadata": {
+      "title": "Invoice 2026-0001"
+    },
+    "variables": {
+      "customer": "Acme Corp"
+    },
+    "bypass_cache": false
+  }
+}

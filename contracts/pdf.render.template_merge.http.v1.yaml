@@ -1,0 +1,1088 @@
+openapi: 3.1.0
+info:
+  title: Gootrjberg Template Merge Engine API (R01-F05)
+  version: 2026-01-v2
+  summary: Governed PDF Template Merge Engine Admin REST, SSE CloudEvents, and gRPC Verification Contract
+  description: >-
+    Admin REST and Server-Sent Events (CloudEvents 1.0) API for Issue #1 Feature 05
+    (Template Merge Engine, R01-F05). Supports Ed25519 manifest signature verification,
+    fail-closed policy DAG evaluation, idempotent merge submission, tamper-evident audit
+    state persistence (gootrjberg_core_f05_state_f05), and verified PDF artifact retrieval.
+  x-module-id: template_merge_engine
+  x-schema-version: 2026-01-v2
+  x-entity-name: gootrjberg_core_f05_state_f05
+  x-cloudevent-type: com.signet.r01.template_merge_engine.v1
+
+servers:
+  - url: http://localhost:3000
+    description: Local development server
+
+security:
+  - bearerAuth: []
+    tenantHeader: []
+
+tags:
+  - name: TemplateMerge
+    description: Governed PDF template merge jobs, SSE events, and verified artifacts
+  - name: Governance
+    description: Cryptographic signature and policy DAG verification
+  - name: Policies
+    description: Tenant-scoped and global fail-closed policy DAG management
+  - name: Keys
+    description: Tenant-scoped Ed25519 trusted signing key management
+
+x-grpc-service:
+  service: gootrjberg.template.v2.TemplateMergeCheckService
+  codec: json
+  metadata:
+    - name: authorization
+      description: Bearer token formatted as "Bearer <token>"
+      required: true
+    - name: x-tenant-id
+      description: Tenant identifier matching [a-zA-Z0-9._:-]{1,128}
+      required: true
+  methods:
+    CheckPolicyAndSignature:
+      full_method: /gootrjberg.template.v2.TemplateMergeCheckService/CheckPolicyAndSignature
+      request_schema:
+        $ref: "#/components/schemas/VerifyCheckRequest"
+      response_schema:
+        $ref: "#/components/schemas/VerifyCheckResponse"
+      description: Low-latency Ed25519 signature verification and fail-closed policy DAG evaluation.
+    CheckHealth:
+      full_method: /gootrjberg.template.v2.TemplateMergeCheckService/CheckHealth
+      request_schema:
+        $ref: "#/components/schemas/HealthCheckRequest"
+      response_schema:
+        $ref: "#/components/schemas/HealthCheckResponse"
+      description: Internal health, active backend, and circuit breaker state probe.
+
+paths:
+  /api/v2/gootrjberg/template-merge-engine:
+    post:
+      tags:
+        - TemplateMerge
+      operationId: submitTemplateMerge
+      summary: Submit a governed PDF template merge job
+      description: >-
+        Validates the merge manifest, verifies Ed25519 signature and policy DAG fail-closed,
+        executes synchronous or asynchronous PDF merging, persists a tamper-evident StateRecord,
+        and supports idempotent replay via Idempotency-Key.
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/IdempotencyKeyHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MergeManifest"
+      responses:
+        "200":
+          description: Synchronous merge completed or idempotent response replayed
+          headers:
+            X-Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateMergeResponse"
+        "202":
+          description: Asynchronous merge job accepted and queued
+          headers:
+            X-Idempotency-Replayed:
+              $ref: "#/components/headers/IdempotencyReplayed"
+            X-Correlation-ID:
+              $ref: "#/components/headers/CorrelationID"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/CreateMergeResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "409":
+          $ref: "#/components/responses/IdempotencyConflict"
+        "413":
+          $ref: "#/components/responses/PayloadTooLarge"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+        "429":
+          $ref: "#/components/responses/TooManyRequests"
+        "503":
+          $ref: "#/components/responses/ServiceUnavailable"
+
+  /api/v2/gootrjberg/template-merge-engine/{id}:
+    get:
+      tags:
+        - TemplateMerge
+      operationId: getTemplateMergeJob
+      summary: Get persisted state record for a merge job
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      responses:
+        "200":
+          description: Persisted StateRecord with tamper-evident audit checkpoints
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/StateRecord"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v2/gootrjberg/template-merge-engine/{id}/events:
+    get:
+      tags:
+        - TemplateMerge
+      operationId: streamTemplateMergeEvents
+      summary: Stream CloudEvents 1.0 lifecycle events for a merge job via SSE
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/LastEventIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      responses:
+        "200":
+          description: Server-Sent Events stream emitting CloudEvents 1.0 JSON envelopes
+          content:
+            text/event-stream:
+              schema:
+                $ref: "#/components/schemas/CloudEvent"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+  /api/v2/gootrjberg/template-merge-engine/{id}/artifact:
+    get:
+      tags:
+        - TemplateMerge
+      operationId: downloadMergedArtifact
+      summary: Download merged PDF artifact with SHA-256 integrity header
+      parameters:
+        - $ref: "#/components/parameters/JobIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      responses:
+        "200":
+          description: Merged PDF binary payload
+          headers:
+            X-Artifact-SHA256:
+              description: Lowercase hex SHA-256 digest of the returned PDF bytes
+              required: true
+              schema:
+                type: string
+                pattern: "^[0-9a-f]{64}$"
+          content:
+            application/pdf:
+              schema:
+                type: string
+                format: binary
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+
+  /api/v2/gootrjberg/template-merge-engine/verify:
+    post:
+      tags:
+        - Governance
+      operationId: verifyPolicyAndSignature
+      summary: Verify Ed25519 manifest signature and evaluate policy DAG
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/VerifyCheckRequest"
+      responses:
+        "200":
+          description: Verification and policy evaluation decision
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/VerifyCheckResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: Policy or signature verification denied, or tenant isolation violation
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: "#/components/schemas/VerifyCheckResponse"
+                  - $ref: "#/components/schemas/ErrorEnvelope"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v2/gootrjberg/template-merge-engine/policies:
+    get:
+      tags:
+        - Policies
+      operationId: listPolicyDAGs
+      summary: List governance policy DAGs visible to the tenant
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      responses:
+        "200":
+          description: Tenant-scoped and global PolicyDAG definitions
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - tenant_id
+                  - policies
+                properties:
+                  tenant_id:
+                    type: string
+                  policies:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/PolicyDAG"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v2/gootrjberg/template-merge-engine/policies/register:
+    post:
+      tags:
+        - Policies
+      operationId: registerPolicyDAG
+      description: Requires the tenant admin role.
+      summary: Register or update a tenant-scoped governance policy DAG
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PolicyDAG"
+      responses:
+        "201":
+          description: Policy DAG registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PolicyDAG"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v2/gootrjberg/template-merge-engine/keys:
+    get:
+      tags:
+        - Keys
+      operationId: listTrustedKeys
+      summary: List Ed25519 trusted keys for the tenant
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      responses:
+        "200":
+          description: Tenant Ed25519 TrustedKey records
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - tenant_id
+                  - keys
+                properties:
+                  tenant_id:
+                    type: string
+                  keys:
+                    type: array
+                    items:
+                      $ref: "#/components/schemas/TrustedKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+
+  /api/v2/gootrjberg/template-merge-engine/keys/register:
+    post:
+      tags:
+        - Keys
+      operationId: registerTrustedKey
+      description: Requires the tenant admin role.
+      summary: Register a tenant-scoped Ed25519 trusted public key
+      parameters:
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TrustedKey"
+      responses:
+        "201":
+          description: Trusted key registered
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TrustedKey"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          $ref: "#/components/responses/UnprocessableEntity"
+
+  /api/v2/gootrjberg/template-merge-engine/keys/{id}/revoke:
+    post:
+      tags:
+        - Keys
+      operationId: revokeTrustedKey
+      description: Requires the tenant admin role.
+      summary: Revoke a tenant-scoped Ed25519 trusted public key
+      parameters:
+        - $ref: "#/components/parameters/KeyIDPath"
+        - $ref: "#/components/parameters/TenantIDHeader"
+        - $ref: "#/components/parameters/CorrelationIDHeader"
+      responses:
+        "200":
+          description: Key revoked successfully
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - key_id
+                  - tenant_id
+                  - status
+                properties:
+                  key_id:
+                    type: string
+                  tenant_id:
+                    type: string
+                  status:
+                    $ref: "#/components/schemas/KeyStatus"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT or opaque admin token
+    tenantHeader:
+      type: apiKey
+      in: header
+      name: X-Tenant-ID
+
+  parameters:
+    JobIDPath:
+      name: id
+      in: path
+      required: true
+      description: Merge job identifier ([a-zA-Z0-9._:-]{1,128})
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[a-zA-Z0-9._:-]+$"
+    KeyIDPath:
+      name: id
+      in: path
+      required: true
+      description: Signing key identifier ([a-zA-Z0-9._:-]{1,128})
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[a-zA-Z0-9._:-]+$"
+    TenantIDHeader:
+      name: X-Tenant-ID
+      in: header
+      required: true
+      description: Tenant identifier for strict multi-tenant isolation
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+        pattern: "^[a-zA-Z0-9._:-]+$"
+    IdempotencyKeyHeader:
+      name: Idempotency-Key
+      in: header
+      required: false
+      description: Client-supplied idempotency key for safe retries
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 128
+    CorrelationIDHeader:
+      name: X-Correlation-ID
+      in: header
+      required: false
+      description: Optional request correlation identifier propagated to logs and errors
+      schema:
+        type: string
+        maxLength: 128
+    LastEventIDHeader:
+      name: Last-Event-ID
+      in: header
+      required: false
+      description: Resume SSE stream after the specified CloudEvent ID
+      schema:
+        type: string
+
+  headers:
+    IdempotencyReplayed:
+      description: Indicates whether the response was served from idempotency cache
+      schema:
+        type: string
+        enum: ["true", "false"]
+    CorrelationID:
+      description: Correlation identifier for request tracing
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds or HTTP-date indicating when the client should retry
+      schema:
+        type: string
+
+  responses:
+    BadRequest:
+      description: Malformed request or invalid parameters
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Unauthorized:
+      description: Missing or invalid bearer authentication
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    Forbidden:
+      description: Signature invalid, policy DAG denied, or cross-tenant isolation violation
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    NotFound:
+      description: Requested job, artifact, policy, or key not found
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    IdempotencyConflict:
+      description: Idempotency-Key reused with a different canonical payload digest
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    PayloadTooLarge:
+      description: Payload Too Large — request body exceeds maximum permitted size
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    UnprocessableEntity:
+      description: Semantic validation failed (e.g. invalid PDF framing, DAG cycle, or bounds exceeded)
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    TooManyRequests:
+      description: Backpressure concurrency or queue limit exceeded
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    ServiceUnavailable:
+      description: Downstream PDF merge provider unavailable
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    InternalError:
+      description: Internal integrity or audit chain error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+
+  schemas:
+    ErrorEnvelope:
+      type: object
+      required:
+        - code
+        - message
+        - retryable
+        - degraded_fallback_used
+      properties:
+        code:
+          type: string
+          enum:
+            - OWN01_VALIDATION_FAILED
+            - OWN01_UNAUTHORIZED
+            - OWN01_FORBIDDEN
+            - OWN01_NOT_FOUND
+            - OWN01_IDEMPOTENCY_CONFLICT
+            - OWN01_POLICY_DENIED
+            - OWN01_SIGNATURE_INVALID
+            - OWN01_TAMPER_DETECTED
+            - OWN01_PROVIDER_UNAVAILABLE
+            - OWN01_BACKPRESSURE_LIMIT
+        message:
+          type: string
+        retryable:
+          type: boolean
+        degraded_fallback_used:
+          type: boolean
+        correlation_id:
+          type: string
+        details:
+          type: object
+          additionalProperties: true
+
+    JobStatus:
+      type: string
+      enum:
+        - queued
+        - verifying
+        - merging
+        - completed
+        - denied
+        - failed
+        - degraded_completed
+
+    KeyStatus:
+      type: string
+      enum:
+        - active
+        - verify_only
+        - revoked
+
+    TrustedKey:
+      type: object
+      required:
+        - key_id
+        - tenant_id
+        - public_key_base64
+        - status
+        - created_at
+      properties:
+        key_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        tenant_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        public_key_base64:
+          type: string
+          description: Standard base64-encoded 32-byte Ed25519 public key
+        status:
+          $ref: "#/components/schemas/KeyStatus"
+        created_at:
+          type: string
+          format: date-time
+        rotated_at:
+          type: string
+          format: date-time
+        expires_at:
+          type: ["string", "null"]
+          format: date-time
+
+    PolicyRuleKind:
+      type: string
+      enum:
+        - require_signature
+        - max_sources
+        - max_total_bytes
+        - allowed_template_prefix
+        - require_metadata_keys
+        - deny_untrusted_variables
+        - require_tenant_match
+
+    PolicyNode:
+      type: object
+      required:
+        - id
+        - kind
+        - fail_closed
+      properties:
+        id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        depends_on:
+          type: array
+          items:
+            type: string
+        kind:
+          $ref: "#/components/schemas/PolicyRuleKind"
+        params:
+          type: object
+          additionalProperties:
+            type: string
+        fail_closed:
+          type: boolean
+
+    PolicyDAG:
+      type: object
+      required:
+        - policy_id
+        - version
+        - tenant_id
+        - nodes
+      properties:
+        policy_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        version:
+          type: string
+        tenant_id:
+          type: string
+          description: Tenant identifier or "*" for global policies
+        nodes:
+          type: array
+          minItems: 1
+          maxItems: 128
+          items:
+            $ref: "#/components/schemas/PolicyNode"
+
+    PolicyNodeResult:
+      type: object
+      required:
+        - node_id
+        - kind
+        - allowed
+        - duration_us
+      properties:
+        node_id:
+          type: string
+        kind:
+          $ref: "#/components/schemas/PolicyRuleKind"
+        allowed:
+          type: boolean
+        reason:
+          type: string
+        duration_us:
+          type: integer
+          format: int64
+
+    PolicyDecision:
+      type: object
+      required:
+        - policy_id
+        - allowed
+        - evaluation_order
+        - results
+        - evaluated_at
+        - duration_us
+      properties:
+        policy_id:
+          type: string
+        allowed:
+          type: boolean
+        evaluation_order:
+          type: array
+          items:
+            type: string
+        results:
+          type: array
+          items:
+            $ref: "#/components/schemas/PolicyNodeResult"
+        deny_reason:
+          type: string
+        evaluated_at:
+          type: string
+          format: date-time
+        duration_us:
+          type: integer
+          format: int64
+
+    TemplateSource:
+      type: object
+      required:
+        - name
+        - pdf_base64
+      properties:
+        name:
+          type: string
+          maxLength: 128
+        pdf_base64:
+          type: string
+          description: Standard base64-encoded PDF document (<= 12 MiB decoded)
+        expected_sha256:
+          type: string
+          pattern: "^[0-9a-fA-F]{64}$"
+
+    MergeManifest:
+      type: object
+      required:
+        - schema_version
+        - template_id
+        - tenant_id
+        - sources
+      properties:
+        schema_version:
+          type: string
+          const: 2026-01-v2
+        template_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        tenant_id:
+          type: string
+          minLength: 1
+          maxLength: 128
+        sources:
+          type: array
+          minItems: 1
+          maxItems: 16
+          items:
+            $ref: "#/components/schemas/TemplateSource"
+        variables:
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            type: string
+            maxLength: 4096
+        metadata:
+          type: object
+          maxProperties: 64
+          additionalProperties:
+            type: string
+            maxLength: 4096
+        policy_id:
+          type: string
+          maxLength: 128
+        inline_policy:
+          $ref: "#/components/schemas/PolicyDAG"
+        signature_key_id:
+          type: string
+          maxLength: 128
+        signature_base64:
+          type: string
+          description: Standard base64-encoded Ed25519 signature over canonical manifest SHA-256 hex digest
+        async:
+          type: boolean
+        force_fallback:
+          type: boolean
+
+    AuditCheckpoint:
+      type: object
+      required:
+        - seq
+        - from
+        - to
+        - timestamp
+        - prev_checksum
+        - checksum
+      properties:
+        decision_sha256:
+          type: string
+          description: SHA-256 of the signature verdict, key and policy decision when available.
+        result_sha256:
+          type: string
+          description: SHA-256 binding the job identity, manifest and result metadata to this checkpoint. Absent on legacy checkpoints.
+        seq:
+          type: integer
+        from:
+          $ref: "#/components/schemas/JobStatus"
+        to:
+          $ref: "#/components/schemas/JobStatus"
+        timestamp:
+          type: string
+          format: date-time
+        detail:
+          type: string
+        prev_checksum:
+          type: string
+        checksum:
+          type: string
+
+    StateRecord:
+      type: object
+      description: Persisted state entity gootrjberg_core_f05_state_f05
+      required:
+        - id
+        - entity
+        - tenant_id
+        - payload_sha256
+        - status
+        - manifest_sha256
+        - signature_verified
+        - degraded_fallback_used
+        - audit_checksum
+        - step_count
+        - created_at
+        - updated_at
+      properties:
+        id:
+          type: string
+        entity:
+          type: string
+          const: gootrjberg_core_f05_state_f05
+        tenant_id:
+          type: string
+        idempotency_key:
+          type: string
+        payload_sha256:
+          type: string
+        status:
+          $ref: "#/components/schemas/JobStatus"
+        payload_json:
+          type: string
+        manifest_sha256:
+          type: string
+        artifact_sha256:
+          type: string
+        artifact_size_bytes:
+          type: integer
+          format: int64
+        page_count:
+          type: integer
+        signature_key_id:
+          type: string
+        signature_verified:
+          type: boolean
+        policy_decision:
+          $ref: "#/components/schemas/PolicyDecision"
+        backend_used:
+          type: string
+        degraded_fallback_used:
+          type: boolean
+        audit_checksum:
+          type: string
+        step_count:
+          type: integer
+        checkpoints:
+          type: array
+          items:
+            $ref: "#/components/schemas/AuditCheckpoint"
+        error:
+          $ref: "#/components/schemas/ErrorEnvelope"
+        created_at:
+          type: string
+          format: date-time
+        updated_at:
+          type: string
+          format: date-time
+        completed_at:
+          type: ["string", "null"]
+          format: date-time
+
+    CreateMergeResponse:
+      type: object
+      required:
+        - record
+        - report_url
+        - events_url
+        - artifact_url
+        - idempotency_replayed
+      properties:
+        record:
+          $ref: "#/components/schemas/StateRecord"
+        report_url:
+          type: string
+        events_url:
+          type: string
+        artifact_url:
+          type: string
+        idempotency_replayed:
+          type: boolean
+
+    VerifyCheckRequest:
+      type: object
+      required:
+        - schema_version
+        - tenant_id
+        - template_id
+        - manifest_sha256
+        - sources_count
+        - total_bytes
+      properties:
+        schema_version:
+          type: string
+          const: 2026-01-v2
+        tenant_id:
+          type: string
+        template_id:
+          type: string
+        manifest_sha256:
+          type: string
+          pattern: "^[0-9a-fA-F]{64}$"
+        sources_count:
+          type: integer
+        total_bytes:
+          type: integer
+          format: int64
+        metadata:
+          type: object
+          additionalProperties:
+            type: string
+        variables:
+          type: object
+          additionalProperties:
+            type: string
+        policy_id:
+          type: string
+        inline_policy:
+          $ref: "#/components/schemas/PolicyDAG"
+        signature_key_id:
+          type: string
+        signature_base64:
+          type: string
+        bypass_cache:
+          type: boolean
+
+    VerifyCheckResponse:
+      type: object
+      required:
+        - allowed
+        - signature_verified
+        - digest_verified
+        - cache_hit
+        - latency_us
+        - checked_at
+        - audit_digest
+      properties:
+        allowed:
+          type: boolean
+        signature_verified:
+          type: boolean
+        digest_verified:
+          type: boolean
+        cache_hit:
+          type: boolean
+        policy_decision:
+          $ref: "#/components/schemas/PolicyDecision"
+        error_code:
+          type: string
+        reason:
+          type: string
+        latency_us:
+          type: integer
+          format: int64
+        checked_at:
+          type: string
+          format: date-time
+        audit_digest:
+          type: string
+
+    HealthCheckRequest:
+      type: object
+      properties:
+        service:
+          type: string
+
+    HealthCheckResponse:
+      type: object
+      required:
+        - status
+        - backend
+        - circuit_state
+        - latency_us
+        - checked_at
+      properties:
+        status:
+          type: string
+        backend:
+          type: string
+        circuit_state:
+          type: string
+        latency_us:
+          type: integer
+          format: int64
+        checked_at:
+          type: string
+          format: date-time
+
+    CloudEvent:
+      type: object
+      description: CloudEvents 1.0 envelope emitted over SSE
+      required:
+        - specversion
+        - id
+        - source
+        - type
+        - time
+        - datacontenttype
+        - data
+      properties:
+        specversion:
+          type: string
+          const: "1.0"
+        id:
+          type: string
+        source:
+          type: string
+        type:
+          type: string
+          const: com.signet.r01.template_merge_engine.v1
+        subject:
+          type: string
+        time:
+          type: string
+          format: date-time
+        datacontenttype:
+          type: string
+          const: application/json
+        data:
+          description: Lifecycle event payload (typically a StateRecord snapshot or transition detail)
